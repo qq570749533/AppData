@@ -7,10 +7,6 @@
 
 #import "ADAppearance.h"
 
-@interface ADAppearance ()
-@property (nonatomic, assign) ADAppearanceStyle currentStyle;
-@end
-
 @implementation ADAppearance
 
 + (instancetype)sharedInstance {
@@ -18,28 +14,16 @@
     __strong static ADAppearance *_sharedInstance = nil;
     dispatch_once(&p, ^{
         _sharedInstance = [[self alloc] init];
-        [_sharedInstance initialize];
     });
     return _sharedInstance;
 }
 
-- (void)initialize {
-    self.currentStyle = [ADSettings appearanceStyle];
-    
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDataAppearanceChanged:) name:kAppDataAppearancePreferencesChangedNotification object:nil];
-}
-
-- (void)appDataAppearanceChanged:(NSNotification *)notification {
-    self.currentStyle = [ADSettings appearanceStyle];
-}
-
+// 面板外观固定跟随系统
 - (BOOL)isDarkStyle {
-    if (self.currentStyle == ADAppearanceStyleAutomatic) {
-        if (@available(iOS 13.0, *)) {
-            return [UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark;
-        }
+    if (@available(iOS 13.0, *)) {
+        return [UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark;
     }
-    return self.currentStyle == ADAppearanceStyleDark;
+    return YES;
 }
 
 #pragma mark - Colors

@@ -1,9 +1,5 @@
 #import "Classes/Controller/ADDataViewController.h"
 
-// 声明遵循 UIGestureRecognizerDelegate 协议
-@interface SBIconImageView (AppData) <UIGestureRecognizerDelegate>
-@end
-
 // 声明 iOS 15/16 渲染相关的结构体和接口
 struct SBIconImageInfo {
     CGSize size;
@@ -16,108 +12,6 @@ struct SBIconImageInfo {
 @end
 
 %group SHARED_HOOKS
-
-#pragma mark - Swipe Up on Icon
-
-%hook SBIconImageView
-
-%property (nonatomic, retain) UISwipeGestureRecognizer *adSwipeGestureRecognizer;
-
-- (SBIconImageView *)initWithFrame:(CGRect)arg1 {
-    %log;
-    SBIconImageView *r = %orig;
-    if (![r isKindOfClass:NSClassFromString(@"SBFolderIconImageView")]
-        && [r respondsToSelector:@selector(setAdSwipeGestureRecognizer:)]) {
-        [[NSNotificationCenter defaultCenter] addObserver:r selector:@selector(appDataPreferencesChanged) name:kAppDataSwipeUpPreferencesChangedNotification object:nil];
-        
-        // Create Gesture Recognizer
-        self.adSwipeGestureRecognizer = [[UISwipeGestureRecognizer alloc] initWithTarget:r action:@selector(appDataDidSwipeUp:)];
-        self.adSwipeGestureRecognizer.direction = (UISwipeGestureRecognizerDirectionUp);
-        
-        // 设置代理，允许手势共存与干预
-        self.adSwipeGestureRecognizer.delegate = (id<UIGestureRecognizerDelegate>)r;
-        
-        r.userInteractionEnabled = YES;
-        
-        // Add gesture if enabled
-        [self appDataPreferencesChanged];
-    }
-    return r;
-}
-
-%new
-- (void)appDataPreferencesChanged {
-    if ([ADSettings swipeUpEnabled]) {
-        if (![self.gestureRecognizers containsObject:self.adSwipeGestureRecognizer]) {
-            [self addGestureRecognizer:self.adSwipeGestureRecognizer];
-        }
-    } else {
-        if ([self.gestureRecognizers containsObject:self.adSwipeGestureRecognizer]) {
-            [self removeGestureRecognizer:self.adSwipeGestureRecognizer];
-        }
-    }
-
-    // 刷新图标缓存与显示
-    if ([self respondsToSelector:@selector(clearCachedImages)]) {
-        [self performSelector:@selector(clearCachedImages)];
-    }
-    if ([self respondsToSelector:@selector(clearIconImageInfo)]) {
-        [self performSelector:@selector(clearIconImageInfo)];
-    }
-    if ([self respondsToSelector:@selector(iconImageDidUpdate:)]) {
-        [self performSelector:@selector(iconImageDidUpdate:) withObject:nil];
-    }
-    if ([self respondsToSelector:@selector(updateImageAnimated:)]) {
-        NSMethodSignature *sig = [self methodSignatureForSelector:@selector(updateImageAnimated:)];
-        if (sig) {
-            NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
-            BOOL animated = NO;
-            [inv setSelector:@selector(updateImageAnimated:)];
-            [inv setTarget:self];
-            [inv setArgument:&animated atIndex:2];
-            [inv invoke];
-        }
-    }
-
-    [self setNeedsDisplay];
-    [self setNeedsLayout];
-}
-
-%new
-- (void)appDataDidSwipeUp:(UIGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateEnded) {
-        [ADDataViewController presentControllerFromSBIconImageView:self fromContextMenu:NO];
-    }
-}
-
-// 智能判断是否允许手势共存，解决多插件重叠触发
-%new
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
-    if (gestureRecognizer == self.adSwipeGestureRecognizer) {
-        if ([otherGestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]] || 
-            [otherGestureRecognizer isKindOfClass:[UIScreenEdgePanGestureRecognizer class]]) {
-            return NO;
-        }
-        return YES;
-    }
-    return NO;
-}
-
-// 抢占优先级，强行让其他插件的上滑手势失效
-%new
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
-    if (gestureRecognizer == self.adSwipeGestureRecognizer) {
-        if ([otherGestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]]) {
-            UISwipeGestureRecognizer *otherSwipe = (UISwipeGestureRecognizer *)otherGestureRecognizer;
-            if (otherSwipe.direction == UISwipeGestureRecognizerDirectionUp) {
-                return YES;
-            }
-        }
-    }
-    return NO;
-}
-
-%end
 
 #pragma mark - Custom App Icon Name
 
@@ -207,7 +101,7 @@ struct SBIconImageInfo {
 %hook SBIconView
 
 - (void)setApplicationShortcutItems:(NSArray *)items {
-    if ([ADSettings forceTouchMenuEnabled] && [self ad_isSupportedIcon]) {
+    if ([self ad_isSupportedIcon]) {
         NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
         SBSApplicationShortcutItem *shortcutItem = [ADHelper applicationShortcutItem];
         if (shortcutItem) {
@@ -269,15 +163,12 @@ struct SBIconImageInfo {
 %hook SBUIAppIconForceTouchControllerDataProvider
 
 - (id)applicationShortcutItems {
-    if ([ADSettings forceTouchMenuEnabled]) {
-        NSMutableArray *newItems = [NSMutableArray arrayWithArray:%orig?:@[]];
-        SBSApplicationShortcutItem *shortcutItem = [ADHelper applicationShortcutItem];
-        if (shortcutItem) {
-            [newItems insertObject:shortcutItem atIndex:0];
-        }
-        return newItems;
+    NSMutableArray *newItems = [NSMutableArray arrayWithArray:%orig?:@[]];
+    SBSApplicationShortcutItem *shortcutItem = [ADHelper applicationShortcutItem];
+    if (shortcutItem) {
+        [newItems insertObject:shortcutItem atIndex:0];
     }
-    return %orig;
+    return newItems;
 }
 
 %end

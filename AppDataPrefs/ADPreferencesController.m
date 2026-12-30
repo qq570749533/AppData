@@ -4,11 +4,8 @@
 //
 
 #import "ADPreferencesController.h"
-#import "ADSettings.h"
 
-#import "ADSwitchTableViewCell.h"
 #import "ADHeaderTableViewCell.h"
-#import "ADSelectListTableViewController.h"
 
 @interface ADPreferencesInfoViewController : UITableViewController
 @end
@@ -39,7 +36,6 @@
     [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor].active =  YES;
     
     [self.tableView registerClass:[ADHeaderTableViewCell class] forCellReuseIdentifier:ADHeaderTableViewCell.reuseIdentifier];
-    [self.tableView registerClass:[ADSwitchTableViewCell class] forCellReuseIdentifier:ADSwitchTableViewCell.reuseIdentifier];
     
     self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain target:nil action:nil];
 }
@@ -47,17 +43,11 @@
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 4;
+    return 2;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    switch (section) {
-        case 0: return 1;
-        case 1: return 2;
-        case 2: return 1;
-        case 3: return 1;
-        default: return 0;
-    }
+    return 1;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(nonnull NSIndexPath *)indexPath {
@@ -67,25 +57,6 @@
         cell.detailLabel.text = @"在主屏幕查看与管理应用数据";
         return cell;
     } else if (indexPath.section == 1) {
-        if (indexPath.row == 0) {
-            ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"向上滑动图标" switchKey:kSwipeUpEnabled];
-            return cell;
-        } else if (indexPath.row == 1) {
-            ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"三维触控菜单" switchKey:kForceTouchMenuEnabled];
-            return cell;
-        }
-    } else if (indexPath.section == 2) {
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AppearanceCellIdentifier"];
-        if (!cell) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"AppearanceCellIdentifier"];
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-            cell.textLabel.text = @"面板外观";
-        }
-        cell.detailTextLabel.text = [ADSettings titleForAppearanceStyle:[ADSettings integerForKey:kAppearance]];
-        return cell;
-    } else if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"InfoCellIdentifier"];
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"InfoCellIdentifier"];
@@ -97,52 +68,11 @@
     return nil;
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    switch (section) {
-        case 1: return @"激活方式";
-        case 2: return nil;
-        default: return nil;
-    }
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    switch (section) {
-        case 1: return @"可以通过向上滑动应用图标，或者点击重按图标弹出的菜单中的按钮来激活 AppData 面板。";
-        default: return nil;
-    }
-}
-
 #pragma mark - UITableViewDelegate
-
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
-    switch (indexPath.section) {
-        case 1: return ADSwitchTableViewCell.height;
-        default: return UITableViewAutomaticDimension;
-    }
-}
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section == 2) {
-        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-        
-        UITableViewStyle style = UITableViewStyleGrouped;
-        if (@available(iOS 13.0, *)) {
-            style = UITableViewStyleInsetGrouped;
-        }
-        
-        ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:style
-                                                                                                       title:@"面板外观"
-                                                                                                       items:[ADSettings appearanceTitles]
-                                                                                                      values:[ADSettings appearanceValues]
-                                                                                                currentValue:[NSString stringWithFormat:@"%td",[ADSettings appearanceStyle]]
-                                                                                             popViewOnSelect:YES
-                                                                                                 changeBlock:^(NSString *value) {
-            [ADSettings setInteger:[value integerValue] forKey:kAppearance];
-            cell.detailTextLabel.text = [ADSettings titleForAppearanceStyle:[value integerValue]];
-        }];
-        [self.navigationController pushViewController:listController animated:YES];
-    } else if (indexPath.section == 3) {
+    if (indexPath.section == 1) {
         [self.navigationController pushViewController:[ADPreferencesInfoViewController new] animated:YES];
     }
 }

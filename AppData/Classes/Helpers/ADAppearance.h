@@ -8,12 +8,6 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
-typedef NS_ENUM(NSInteger, ADAppearanceStyle) {
-    ADAppearanceStyleDark = 0,
-    ADAppearanceStyleLight = 1,
-    ADAppearanceStyleAutomatic = 2,
-};
-
 @interface ADAppearance : NSObject
 
 + (instancetype)sharedInstance;
