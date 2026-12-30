@@ -297,8 +297,8 @@
             cell.textLabel.font = [UIFont systemFontOfSize:15];
             cell.detailTextLabel.font = [UIFont systemFontOfSize:13];
             cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+            cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
         }
-        cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
         [ADAppearance applyStylesToCell:cell];
         if ([self isContainersSection:indexPath.section]) {
             if (indexPath.row == 0) {
@@ -393,7 +393,7 @@
                         [self.appData clearAppCachesWithCompletion:^{
                             [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
                             [weakActionsBar setDetail:@"已清除!" forItemAtIndex:itemIndex];
-                            [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                            [ADHelper ad_successFeedback];
                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                                 [self.appData getCachesDirectorySizeWithCompletion:^(NSString *formattedSize) {
                                     [weakActionsBar setDetail:formattedSize forItemAtIndex:itemIndex];
@@ -417,7 +417,7 @@
                                 [self.appData resetDiskContentWithCompletion:^{
                                     [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
                                     [weakActionsBar setDetail:@"已清理!" forItemAtIndex:itemIndex];
-                                    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                                    [ADHelper ad_successFeedback];
                                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                                         [self.appData getAppUsageDirectorySizeWithCompletion:^(NSString *formattedSize) {
                                             [weakActionsBar setDetail:formattedSize forItemAtIndex:itemIndex];
@@ -440,7 +440,7 @@
                             NSInteger itemIndex = 3;
                             [self.appData resetAllAppPermissions];
                             [weakActionsBar setDetail:@"已重置!" forItemAtIndex:itemIndex];
-                            [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                            [ADHelper ad_successFeedback];
                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                                [weakActionsBar setDetail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count] forItemAtIndex:itemIndex];
                             });
@@ -580,7 +580,7 @@
                                             [self downgrade_installWithTrackID:trackId versionID:versionId];
                                             [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
                                             [weakActionsBar setDetail:@"已发起!" forItemAtIndex:itemIndex];
-                                            [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                                            [ADHelper ad_successFeedback];
                                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1.5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                                                 [weakActionsBar setDetail:@"版本回退" forItemAtIndex:itemIndex];
                                             });
@@ -620,10 +620,10 @@
                             [self.appData uninstallAppWithCompletion:^(BOOL success) {
                                 [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
                                 if (success) {
-                                    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                                    [ADHelper ad_successFeedback];
                                     [self.dataViewController dismiss];
                                 } else {
-                                    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeError];
+                                    [ADHelper ad_errorFeedback];
                                     UIAlertController *errorAlert = [UIAlertController alertControllerWithTitle:@"错误" message:@"卸载应用失败。" preferredStyle:UIAlertControllerStyleAlert];
                                     [errorAlert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
                                     [self.dataViewController presentViewController:errorAlert animated:YES completion:nil];
@@ -636,7 +636,7 @@
                             [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
                             [self.appData offloadAppWithCompletion:^{
                                 [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
-                                [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                                [ADHelper ad_successFeedback];
                                 [self.dataViewController dismiss];
                             }];
                         }];
@@ -682,8 +682,8 @@
             if (!cell) {
                 cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"MoreInfoCellIdentifier"];
                 cell.backgroundColor = [UIColor clearColor];
+                cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
             }
-            cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
             cell.textLabel.text = @"更多信息";
             [ADAppearance applyStylesToCell:cell];
             return cell;

@@ -227,7 +227,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
         if (appData) {
             appData.iconView = iconView;
             
-            [[UISelectionFeedbackGenerator new] selectionChanged];
+            [ADHelper ad_selectionFeedback];
             ADDataViewController *dataViewController = [[ADDataViewController alloc] initWithAppData:appData];
             
             // ================= 新增：拦截桌面滑动 =================
@@ -296,6 +296,8 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
     } else {
         self.screenEdgeGesture.edges = UIRectEdgeLeft;
     }
+    
+    [self applyAppearanceStyles];
 }
 
 - (void)screenEdgeSwiped:(UIScreenEdgePanGestureRecognizer *)screenGesture {
@@ -393,7 +395,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 }
 
 - (void)initializeViews {
-    self.contentView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
+    self.contentView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:[ADAppearance.sharedInstance blurEffectStyle]]];
     self.contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
     self.contentView.clipsToBounds = YES;
@@ -535,8 +537,9 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self layoutTableViews];
-    [self applyRoundedStyleToPreviewIconView];
-    
+}
+
+- (void)applyAppearanceStyles {
     // Apply blur effect to contentView
     self.contentView.effect = [UIBlurEffect effectWithStyle:[ADAppearance.sharedInstance blurEffectStyle]];
 
@@ -557,6 +560,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 
 - (void)traitCollectionDidChange:(UITraitCollection *)collection {
     [super traitCollectionDidChange:collection];
+    [self applyAppearanceStyles];
     [self.tableView reloadData];
     [self.moreTableView reloadData];
 }
@@ -580,7 +584,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 #pragma mark - Actions
 
 - (void)didTapNameButton:(UIButton *)button {
-    [[UISelectionFeedbackGenerator new] selectionChanged];
+    [ADHelper ad_selectionFeedback];
     [self showCustomIconNameInterface];
 }
 
@@ -593,7 +597,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
         
         [self.identifierLabel setTitle:@"Copied to clipboard" forState:UIControlStateNormal];
         
-        [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+        [ADHelper ad_successFeedback];
         
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.7 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             [self.identifierLabel setTitle:currentTitle forState:UIControlStateNormal];

@@ -20,6 +20,7 @@
 @property (nonatomic, strong) UILabel *detailLabel;
 @property (nonatomic, strong) UIImageView *actionImageView;
 @property (nonatomic, strong) UIActivityIndicatorView *activityIndicatorView;
+- (void)ad_applyColors;
 @end
 
 @implementation ADActionsBarView
@@ -110,6 +111,7 @@
         [view.nameLabel.bottomAnchor constraintEqualToAnchor:view.bottomAnchor constant:-5].active = YES;
     }
     
+    [view ad_applyColors];
     [self addArrangedSubview:view];
 }
 
@@ -158,8 +160,7 @@
     if (!button.enabled || !button.longPressBlock) return;
     button.suppressNextTouchUpInside = YES;
     [self setSubviewsOfButton:button highlighted:NO];
-    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [feedback impactOccurred];
+    [ADHelper ad_mediumImpactFeedback];
     button.longPressBlock();
 }
 
@@ -170,7 +171,7 @@
         return;
     }
     if (button.actionBlock) {
-        [[UISelectionFeedbackGenerator new] selectionChanged];
+        [ADHelper ad_selectionFeedback];
         button.actionBlock();
     }
 }
@@ -203,11 +204,16 @@
 
 @implementation ADActionButton
 
-- (void)layoutSubviews {
-    [super layoutSubviews];
+// 颜色只在创建与外观变化时设置一次，避免每次 layoutSubviews 重复取色
+- (void)ad_applyColors {
     self.nameLabel.textColor = [ADAppearance.sharedInstance primaryTextColor];
     self.detailLabel.textColor = [ADAppearance.sharedInstance secondaryTextColor];
     self.actionImageView.tintColor = [ADAppearance.sharedInstance actionsBarIconTintColor];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    [self ad_applyColors];
 }
 
 @end

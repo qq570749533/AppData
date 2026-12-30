@@ -19,4 +19,11 @@
 
 + (SBSApplicationShortcutItem *)applicationShortcutItem;
 
+#pragma mark - Haptics（进程内复用同一 generator，避免每次点击新建）
+
++ (void)ad_selectionFeedback;
++ (void)ad_successFeedback;
++ (void)ad_errorFeedback;
++ (void)ad_mediumImpactFeedback;
+
 @end

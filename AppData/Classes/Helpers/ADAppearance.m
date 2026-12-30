@@ -7,6 +7,10 @@
 
 #import "ADAppearance.h"
 
+@interface ADAppearance ()
+- (UIColor *)tableCellChevronTintColor;
+@end
+
 @implementation ADAppearance
 
 + (instancetype)sharedInstance {
@@ -72,16 +76,32 @@
     return backgroundView;
 }
 
-- (UIImageView *)tableCellChevronImageView {
-    UIImage *image = nil;
-    if ([UIApplication sharedApplication].userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) {
-        image = [[ADHelper imageNamed:@"ChevronLeft"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    } else {
-        image = [[ADHelper imageNamed:@"ChevronRight"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+- (UIColor *)tableCellChevronTintColor {
+    return self.isDarkStyle
+    ? [UIColor colorWithRed:0.66 green:0.66 blue:0.66 alpha:0.5]
+    : [[UIColor grayColor] colorWithAlphaComponent:0.6];
+}
+
+- (UIImage *)tableCellChevronImage {
+    BOOL isRTL = ([UIApplication sharedApplication].userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft);
+    static UIImage *ltrChevronImage = nil;
+    static UIImage *rtlChevronImage = nil;
+    UIImage *image = isRTL ? rtlChevronImage : ltrChevronImage;
+    if (!image) {
+        image = [[ADHelper imageNamed:(isRTL ? @"ChevronLeft" : @"ChevronRight")] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        if (isRTL) {
+            rtlChevronImage = image;
+        } else {
+            ltrChevronImage = image;
+        }
     }
-    UIImageView *imageView = [[UIImageView alloc] initWithImage:image];
+    return image;
+}
+
+- (UIImageView *)tableCellChevronImageView {
+    UIImageView *imageView = [[UIImageView alloc] initWithImage:[self tableCellChevronImage]];
     imageView.frame = CGRectMake(0, 0, 10.5, 13.36);
-    imageView.tintColor = self.isDarkStyle ? [UIColor colorWithRed:0.66 green:0.66 blue:0.66 alpha:0.5] : [[UIColor grayColor] colorWithAlphaComponent:0.6];
+    imageView.tintColor = [self tableCellChevronTintColor];
     return imageView;
 }
 
@@ -101,6 +121,11 @@
 + (void)applyStylesToCell:(UITableViewCell *)cell {
     cell.textLabel.textColor = [ADAppearance.sharedInstance primaryTextColor];
     cell.detailTextLabel.textColor = [ADAppearance.sharedInstance secondaryTextColor];
+    
+    // 复用 cell 时只更新箭头颜色，不再重建 accessoryView（重建发生在 cell 创建时）
+    if ([cell.accessoryView isKindOfClass:UIImageView.class]) {
+        cell.accessoryView.tintColor = [ADAppearance.sharedInstance tableCellChevronTintColor];
+    }
     
     if (cell.selectionStyle != UITableViewCellSelectionStyleNone) {
         cell.selectedBackgroundView = [ADAppearance.sharedInstance tableCellSelectedBackgroundView];

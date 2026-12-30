@@ -14,6 +14,8 @@
 
 @interface ADHelper ()
 @property (nonatomic, strong) NSBundle *resoucesBundle;
+
++ (void)ad_notificationFeedback:(UINotificationFeedbackType)type;
 @end
 
 @implementation ADHelper
@@ -113,6 +115,46 @@ static NSString *ADCompatiblePath(NSString *rootRelativePath) {
         [shortcutItem setIcon:iconImage];
     }
     return shortcutItem;
+}
+
+#pragma mark - Haptics
+
++ (void)ad_selectionFeedback {
+    static UISelectionFeedbackGenerator *generator = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        generator = [[UISelectionFeedbackGenerator alloc] init];
+    });
+    [generator selectionChanged];
+    [generator prepare];
+}
+
++ (void)ad_successFeedback {
+    [self ad_notificationFeedback:UINotificationFeedbackTypeSuccess];
+}
+
++ (void)ad_errorFeedback {
+    [self ad_notificationFeedback:UINotificationFeedbackTypeError];
+}
+
++ (void)ad_notificationFeedback:(UINotificationFeedbackType)type {
+    static UINotificationFeedbackGenerator *generator = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        generator = [[UINotificationFeedbackGenerator alloc] init];
+    });
+    [generator notificationOccurred:type];
+    [generator prepare];
+}
+
++ (void)ad_mediumImpactFeedback {
+    static UIImpactFeedbackGenerator *generator = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        generator = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    });
+    [generator impactOccurred];
+    [generator prepare];
 }
 
 @end

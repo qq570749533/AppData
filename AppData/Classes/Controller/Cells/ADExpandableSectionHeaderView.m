@@ -59,6 +59,19 @@
     [self.titleLabel.topAnchor constraintEqualToAnchor:self.topAnchor].active = YES;
     [self.titleLabel.bottomAnchor constraintEqualToAnchor:self.bottomAnchor].active = YES;
     [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.chevronImageView.leadingAnchor].active = YES;
+    
+    [self ad_applyColors];
+}
+
+// 颜色只在创建与外观变化时设置一次，避免每次 layoutSubviews 重复取色
+- (void)ad_applyColors {
+    self.titleLabel.textColor = [ADAppearance.sharedInstance tableHeaderTextColor];
+    self.chevronImageView.tintColor = self.titleLabel.textColor;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    [self ad_applyColors];
 }
 
 - (void)didTapHeaderView:(UITapGestureRecognizer *)gesture {
@@ -69,13 +82,6 @@
 - (void)setIsExpanded:(BOOL)isExpanded {
     _isExpanded = isExpanded;
     self.chevronImageView.image = isExpanded ? self.chevronUp : self.chevronDown;
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    
-    self.titleLabel.textColor = [ADAppearance.sharedInstance tableHeaderTextColor];
-    self.chevronImageView.tintColor = self.titleLabel.textColor;
 }
 
 @end

@@ -1,5 +1,16 @@
 [
     {
+        "version":"1.8.15",
+        "date":"2026-12-30 12:00:00",
+        "changes":[
+            "Performance: reuse chevron accessory views instead of rebuilding them on every cell reload",
+            "Performance: cache haptic feedback generators instead of creating new ones on every tap",
+            "Performance: apply blur effect and label colors once on load and on appearance change, not on every layout pass",
+            "Performance: set action button, section header colors once instead of on every layoutSubviews",
+            "Removed redundant string formatting for plain text values in the more-info list"
+        ]
+    },
+    {
         "version":"1.3.6",
         "date":"2021-03-31 10:21:19",
         "changes":[

@@ -69,13 +69,13 @@
         [ADAppearance applyStylesToCell:cell];
         if (indexPath.row == 0) {
             cell.textLabel.text = @"内部版本号";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@",self.appData.internalVersion];
+            cell.detailTextLabel.text = self.appData.internalVersion ?: @"";
         } else if (indexPath.row == 1) {
             cell.textLabel.text = @"最低支持 iOS 版本";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@",self.appData.minimumOSVersion];
+            cell.detailTextLabel.text = self.appData.minimumOSVersion ?: @"";
         } else if (indexPath.row == 2) {
             cell.textLabel.text = @"平台编译版本";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@",self.appData.platformVersion];
+            cell.detailTextLabel.text = self.appData.platformVersion ?: @"";
         }
         return cell;
     } else {
@@ -89,15 +89,15 @@
         }
         [ADAppearance applyStylesToCell:cell];
         if (indexPath.section == 1) {
-            cell.textLabel.text = [NSString stringWithFormat:@"%@",[self.appData.urlSchemes objectAtIndex:indexPath.row]];
+            cell.textLabel.text = [self.appData.urlSchemes objectAtIndex:indexPath.row] ?: @"";
         } else if (indexPath.section == 2) {
-            cell.textLabel.text = [NSString stringWithFormat:@"%@",[self.appData.queriesSchemes objectAtIndex:indexPath.row]];
+            cell.textLabel.text = [self.appData.queriesSchemes objectAtIndex:indexPath.row] ?: @"";
         } else if (indexPath.section == 3) {
-            cell.textLabel.text = [NSString stringWithFormat:@"%@",[self.appData.activityTypes objectAtIndex:indexPath.row]];
+            cell.textLabel.text = [self.appData.activityTypes objectAtIndex:indexPath.row] ?: @"";
         } else if (indexPath.section == 4) {
-            cell.textLabel.text = [NSString stringWithFormat:@"%@",[self.appData.backgroundModes objectAtIndex:indexPath.row]];
+            cell.textLabel.text = [self.appData.backgroundModes objectAtIndex:indexPath.row] ?: @"";
         } else if (indexPath.section == 5) {
-            cell.textLabel.text = [NSString stringWithFormat:@"%@",[self.appData.entitlementsIdentifiers objectAtIndex:indexPath.row]];
+            cell.textLabel.text = [self.appData.entitlementsIdentifiers objectAtIndex:indexPath.row] ?: @"";
         }
         return cell;
     }

@@ -61,6 +61,19 @@
     self.titleLabelHeightConstraint.active = YES;
     [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16].active = YES;
     [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16].active = YES;
+    
+    [self ad_applyColors];
+}
+
+// 颜色只在创建与外观变化时设置一次，避免每次 layoutSubviews 重复取色
+- (void)ad_applyColors {
+    self.titleLabel.textColor = [ADAppearance.sharedInstance tableHeaderTextColor];
+    self.backImageView.tintColor = self.titleLabel.textColor;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    [self ad_applyColors];
 }
 
 - (UIImage *)makeThumbnailOfSize:(CGSize)size ofImage:(UIImage *)image {
@@ -91,13 +104,6 @@
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabelTopConstraint.constant = 0;
     self.titleLabelHeightConstraint.constant = 35;
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    
-    self.titleLabel.textColor = [ADAppearance.sharedInstance tableHeaderTextColor];
-    self.backImageView.tintColor = self.titleLabel.textColor;
 }
 
 @end
