@@ -26,21 +26,39 @@
 
 #pragma mark - Custom App Names
 
+static NSMutableDictionary<NSString *, NSString *> *ADCustomAppNamesCache = nil;
+
++ (NSMutableDictionary<NSString *, NSString *> *)customAppNamesCache {
+    @synchronized ([ADSettings class]) {
+        if (!ADCustomAppNamesCache) {
+            NSDictionary *dictionary = [ADSettings.sharedInstance.userDefaults dictionaryForKey:kCustomAppNames];
+            ADCustomAppNamesCache = dictionary ? [dictionary mutableCopy] : [NSMutableDictionary new];
+        }
+        return ADCustomAppNamesCache;
+    }
+}
+
 + (NSString *)customAppNameForBundleIdentifier:(NSString *)identifier {
-    return [[ADSettings.sharedInstance.userDefaults dictionaryForKey:kCustomAppNames] objectForKey:identifier];
+    if (!identifier) return nil;
+    @synchronized ([ADSettings class]) {
+        return [self customAppNamesCache][identifier];
+    }
 }
 
 + (void)setCustomAppName:(NSString *)name forBundleIdentifier:(NSString *)bundleIdentifier {
     if (!bundleIdentifier) return;
     
-    NSDictionary *dictionary = [ADSettings.sharedInstance.userDefaults dictionaryForKey:kCustomAppNames];
-    NSMutableDictionary *mutableDictionary = dictionary ? [dictionary mutableCopy] : [NSMutableDictionary new];
-    if (name) {
-        [mutableDictionary setObject:name forKey:bundleIdentifier];
-    } else {
-        [mutableDictionary removeObjectForKey:bundleIdentifier];
+    NSDictionary *snapshot = nil;
+    @synchronized ([ADSettings class]) {
+        NSMutableDictionary *mutableDictionary = [self customAppNamesCache];
+        if (name) {
+            [mutableDictionary setObject:name forKey:bundleIdentifier];
+        } else {
+            [mutableDictionary removeObjectForKey:bundleIdentifier];
+        }
+        snapshot = [mutableDictionary copy];
     }
-    [ADSettings.sharedInstance.userDefaults setObject:mutableDictionary forKey:kCustomAppNames];
+    [ADSettings.sharedInstance.userDefaults setObject:snapshot forKey:kCustomAppNames];
 }
 
 @end

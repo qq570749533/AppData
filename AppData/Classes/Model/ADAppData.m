@@ -412,9 +412,6 @@
         if ([workspace respondsToSelector:@selector(uninstallApplication:withOptions:error:)]) {
             NSError *error = nil;
             result = [workspace uninstallApplication:self.bundleIdentifier withOptions:nil error:&error];
-            if (error) {
-                NSLog(@"[AppData] Uninstall error: %@", error);
-            }
         } else if ([workspace respondsToSelector:@selector(uninstallApplication:withOptions:)]) {
             result = [workspace uninstallApplication:self.bundleIdentifier withOptions:nil];
         }

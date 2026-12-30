@@ -178,7 +178,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 + (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView fromContextMenu:(BOOL)contextMenu {
     SBIconView *iconView = (SBIconView *)[iconImageView superview];
     if (![iconView respondsToSelector:@selector(icon)]) {
-        NSLog(@"iconView: %@", iconView);
         iconView = (SBIconView *)[iconView superview];
     }
     [self presentControllerFromSBIconImageView:iconImageView iconView:iconView fromContextMenu:contextMenu];
@@ -187,7 +186,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 #pragma mark - Internal
 
 + (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView iconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
-    NSLog(@"iconImageView: %@", iconImageView);
     
     // 获取 RootController，增强 iOS 15/16 兼容性
     UIViewController *rootController = nil;
@@ -206,8 +204,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
             rootController = rootController.presentedViewController;
         }
     }
-    
-    NSLog(@"rootController: %@", rootController);
     
     // iOS 15+ 兼容新的 BundleID 提取逻辑
     if ([iconView respondsToSelector:@selector(icon)] && [iconImageView respondsToSelector:@selector(contentsImage)]) {
@@ -816,6 +812,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
     
     NSString *path = [dirPath stringByAppendingPathComponent:[NSString stringWithFormat:@"%@.png", bundleID]];
     [UIImagePNGRepresentation(finalImage) writeToFile:path atomically:YES];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"AppDataCustomIconsChanged" object:nil];
 
     [self refreshSBIcon];
 }
@@ -828,6 +825,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
     if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
         [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
     }
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"AppDataCustomIconsChanged" object:nil];
 
     [self refreshSBIcon];
     [self dismiss];

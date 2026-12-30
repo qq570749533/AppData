@@ -94,15 +94,19 @@ static NSString *ADCompatiblePath(NSString *rootRelativePath) {
     shortcutItem.localizedTitle = @"AppData";
     shortcutItem.type = kSBApplicationShortcutItemType;
     
-    NSData *imageData = nil;
+    NSString *iconName = @"AppDataIcon12";
     if (@available(iOS 13, *)) {
-        if ([UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark) {
-            imageData = UIImagePNGRepresentation([[self imageNamed:@"AppDataIconWhite"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]);
-        } else {
-            imageData = UIImagePNGRepresentation([[self imageNamed:@"AppDataIcon"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]);
+        iconName = ([UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark) ? @"AppDataIconWhite" : @"AppDataIcon";
+    }
+    static NSMutableDictionary<NSString *, NSData *> *imageDataCache = nil;
+    NSData *imageData = nil;
+    @synchronized ([ADHelper class]) {
+        if (!imageDataCache) imageDataCache = [NSMutableDictionary new];
+        imageData = imageDataCache[iconName];
+        if (!imageData) {
+            imageData = UIImagePNGRepresentation([[self imageNamed:iconName] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]);
+            if (imageData) imageDataCache[iconName] = imageData;
         }
-    } else {
-        imageData = UIImagePNGRepresentation([[self imageNamed:@"AppDataIcon12"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]);
     }
     if (imageData) {
         SBSApplicationShortcutCustomImageIcon *iconImage = [[NSClassFromString(@"SBSApplicationShortcutCustomImageIcon") alloc] initWithImagePNGData:imageData];
