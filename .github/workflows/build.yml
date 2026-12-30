@@ -1,0 +1,146 @@
+name: Build AppData Roothide deb
+
+on:
+  push:
+    branches: [ "master", "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build iOS Tweak
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Mock Build Environment (Theos & MonkeyDev)
+        run: |
+          sudo mkdir -p /opt/MonkeyDev/bin
+          sudo mkdir -p /opt/MonkeyDev/frameworks
+          sudo mkdir -p /opt/theos/vendor/lib
+          sudo chown -R $USER /opt/MonkeyDev
+          sudo chown -R $USER /opt/theos
+          IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo -e '#!/bin/bash\nexit 0' > /opt/MonkeyDev/bin/md
+          chmod +x /opt/MonkeyDev/bin/md
+          echo "" | clang -dynamiclib -arch arm64 -arch arm64e -isysroot "$IOS_SDK" -install_name @rpath/CydiaSubstrate.framework/CydiaSubstrate -o /opt/MonkeyDev/frameworks/libsubstrate.dylib -x c -
+          cat << 'EOF' > /opt/theos/Prefix.pch
+          #ifdef __OBJC__
+          #import <Foundation/Foundation.h>
+          #import <UIKit/UIKit.h>
+          #import <objc/runtime.h>
+          #import <objc/message.h>
+          #define HBLogDebug(...) NSLog(__VA_ARGS__)
+          #endif
+          EOF
+          mkdir -p vendor/include
+          cat << 'EOF' > vendor/include/substrate.h
+          #ifndef SUBSTRATE_H
+          #define SUBSTRATE_H
+          #include <objc/runtime.h>
+          #include <objc/message.h>
+          #ifdef __cplusplus
+          extern "C" {
+          #endif
+          void MSHookMessageEx(Class _class, SEL sel, IMP imp, IMP *result);
+          void MSHookFunction(void *symbol, void *replace, void **result);
+          #ifdef __cplusplus
+          }
+          #endif
+          #endif
+          EOF
+          mkdir -p vendor/frameworks/CydiaSubstrate.framework
+          echo "" | clang -dynamiclib -arch arm64 -arch arm64e -isysroot "$IOS_SDK" -install_name @rpath/CydiaSubstrate.framework/CydiaSubstrate -o vendor/frameworks/CydiaSubstrate.framework/CydiaSubstrate -x c -
+          mkdir -p vendor/frameworks/Preferences.framework
+          echo "" | clang -dynamiclib -arch arm64 -arch arm64e -isysroot "$IOS_SDK" -install_name /System/Library/PrivateFrameworks/Preferences.framework/Preferences -o vendor/frameworks/Preferences.framework/Preferences -x c -
+          rm -rf /tmp/logos
+          git clone --depth=1 https://github.com/theos/logos.git /tmp/logos
+
+      - name: Generate AppData.mm from AppData.xm
+        run: |
+          rm -f AppData/AppData.mm
+          perl /tmp/logos/bin/logos.pl AppData/AppData.xm > AppData/AppData.mm
+          test -s AppData/AppData.mm
+
+      - name: Build Xcode Project
+        run: |
+          xcodebuild -project AppData.xcodeproj -scheme AppData -configuration Release ARCHS="arm64 arm64e" SYMROOT="$(pwd)/build" \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="" \
+            HEADER_SEARCH_PATHS="$(pwd)/vendor/include" \
+            FRAMEWORK_SEARCH_PATHS="$(pwd)/vendor/frameworks" \
+            OTHER_LDFLAGS="-undefined dynamic_lookup -rpath /Library/Frameworks -rpath /var/jb/Library/Frameworks -rpath @loader_path/.jbroot/Library/Frameworks" \
+            -quiet build
+          xcodebuild -project AppData.xcodeproj -scheme AppDataPrefs -configuration Release ARCHS="arm64 arm64e" SYMROOT="$(pwd)/build" \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="" \
+            HEADER_SEARCH_PATHS="$(pwd)/vendor/include" \
+            FRAMEWORK_SEARCH_PATHS="$(pwd)/vendor/frameworks" \
+            OTHER_LDFLAGS="-undefined dynamic_lookup -rpath /Library/Frameworks -rpath /var/jb/Library/Frameworks -rpath @loader_path/.jbroot/Library/Frameworks" \
+            -quiet build
+          ls -l build/Release-iphoneos/AppData.dylib build/Release-iphoneos/AppDataPrefs.bundle/AppDataPrefs
+          lipo -info build/Release-iphoneos/AppData.dylib
+
+      - name: Thin arm64e and sign (codesign instead of ldid)
+        run: |
+          lipo build/Release-iphoneos/AppData.dylib -thin arm64e -output build/AppData-arm64e.dylib
+          lipo build/Release-iphoneos/AppDataPrefs.bundle/AppDataPrefs -thin arm64e -output build/AppDataPrefs-arm64e
+          codesign -f -s - --digest-algorithm sha256 build/AppData-arm64e.dylib
+          codesign -f -s - --digest-algorithm sha256 build/AppDataPrefs-arm64e
+
+      - name: Package Roothide DEB (Intel, no brew)
+        run: |
+          rm -rf Package_Roothide packages
+          cp -r AppData/Package Package_Roothide
+          cp build/AppData-arm64e.dylib Package_Roothide/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
+          cp -a build/Release-iphoneos/AppDataPrefs.bundle/. Package_Roothide/Library/PreferenceBundles/AppDataPrefs.bundle/
+          cp build/AppDataPrefs-arm64e Package_Roothide/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs
+          find Package_Roothide -name '*.dSYM' -type d -exec rm -rf {} + 2>/dev/null || true
+          find Package_Roothide -name '_CodeSignature' -type d -exec rm -rf {} + 2>/dev/null || true
+          sh scripts/pack-deb.sh
+
+      - name: Verify packaged binaries
+        run: |
+          python3 - <<'PY'
+          import glob, io, tarfile, pathlib, struct
+          debs = glob.glob('packages/*.deb')
+          assert len(debs) == 1, debs
+          deb = debs[0]; print(deb)
+          data = open(deb, 'rb').read()
+          assert data[:8] == b'!<arch>\n', 'bad ar'
+          off = 8; members = {}
+          while off < len(data):
+              hdr = data[off:off+60]
+              if len(hdr) < 60: break
+              name = hdr[0:16].decode().strip()
+              size = int(hdr[48:58].decode().strip())
+              members[name] = data[off+60:off+60+size]
+              off += 60 + size + (size % 2)
+          print('members', list(members))
+          assert members['debian-binary'].strip() == b'2.0'
+          out = pathlib.Path('/tmp/appdata-package'); out.mkdir(exist_ok=True)
+          for key in ('control.tar.xz', 'data.tar.xz'):
+              with tarfile.open(fileobj=io.BytesIO(members[key]), mode='r:xz') as tf:
+                  tf.extractall(out)
+          ctrl = (out / 'control').read_text()
+          print(ctrl)
+          assert '\n\n' not in ctrl.strip(), 'control blank line'
+          assert 'Architecture: iphoneos-arm64e' in ctrl
+          dylib = out / 'Library/MobileSubstrate/DynamicLibraries/AppData.dylib'
+          assert dylib.is_file(), 'dylib missing'
+          d = dylib.read_bytes()
+          magic, ct, cs, ft = struct.unpack_from('<IiiI', d, 0)
+          print('dylib cputype 0x%x subtype 0x%x filetype %d size %d' % (ct & 0xffffffff, cs & 0xffffffff, ft, len(d)))
+          assert (ct & 0xffffffff) == 0x100000c and ft == 6
+          assert (out / 'Library/MobileSubstrate/DynamicLibraries/AppData.plist').is_file()
+          assert (out / 'Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs').is_file()
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppData-Roothide-deb
+          path: packages/*.deb
+          if-no-files-found: error

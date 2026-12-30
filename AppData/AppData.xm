@@ -1,0 +1,312 @@
+#import "Classes/Controller/ADDataViewController.h"
+
+// 声明遵循 UIGestureRecognizerDelegate 协议
+@interface SBIconImageView (AppData) <UIGestureRecognizerDelegate>
+@end
+
+// 声明 iOS 15/16 渲染相关的结构体和接口
+struct SBIconImageInfo {
+    CGSize size;
+    CGFloat scale;
+    CGFloat continuousCornerRadius;
+};
+
+// 修复重复声明：只声明 SBLeafIcon 继承自 Headers.h 中的 SBIcon
+@interface SBLeafIcon : SBIcon
+@end
+
+%group SHARED_HOOKS
+
+#pragma mark - Swipe Up on Icon
+
+%hook SBIconImageView
+
+%property (nonatomic, retain) UISwipeGestureRecognizer *adSwipeGestureRecognizer;
+
+- (SBIconImageView *)initWithFrame:(CGRect)arg1 {
+    %log;
+    SBIconImageView *r = %orig;
+    if (![r isKindOfClass:NSClassFromString(@"SBFolderIconImageView")]
+        && [r respondsToSelector:@selector(setAdSwipeGestureRecognizer:)]) {
+        [[NSNotificationCenter defaultCenter] addObserver:r selector:@selector(appDataPreferencesChanged) name:kAppDataSwipeUpPreferencesChangedNotification object:nil];
+        
+        // Create Gesture Recognizer
+        self.adSwipeGestureRecognizer = [[UISwipeGestureRecognizer alloc] initWithTarget:r action:@selector(appDataDidSwipeUp:)];
+        self.adSwipeGestureRecognizer.direction = (UISwipeGestureRecognizerDirectionUp);
+        
+        // 设置代理，允许手势共存与干预
+        self.adSwipeGestureRecognizer.delegate = (id<UIGestureRecognizerDelegate>)r;
+        
+        r.userInteractionEnabled = YES;
+        
+        // Add gesture if enabled
+        [self appDataPreferencesChanged];
+    }
+    return r;
+}
+
+%new
+- (void)appDataPreferencesChanged {
+    if ([ADSettings swipeUpEnabled]) {
+        if (![self.gestureRecognizers containsObject:self.adSwipeGestureRecognizer]) {
+            [self addGestureRecognizer:self.adSwipeGestureRecognizer];
+        }
+    } else {
+        if ([self.gestureRecognizers containsObject:self.adSwipeGestureRecognizer]) {
+            [self removeGestureRecognizer:self.adSwipeGestureRecognizer];
+        }
+    }
+
+    // 刷新图标缓存与显示
+    if ([self respondsToSelector:@selector(clearCachedImages)]) {
+        [self performSelector:@selector(clearCachedImages)];
+    }
+    if ([self respondsToSelector:@selector(clearIconImageInfo)]) {
+        [self performSelector:@selector(clearIconImageInfo)];
+    }
+    if ([self respondsToSelector:@selector(iconImageDidUpdate:)]) {
+        [self performSelector:@selector(iconImageDidUpdate:) withObject:nil];
+    }
+    if ([self respondsToSelector:@selector(updateImageAnimated:)]) {
+        NSMethodSignature *sig = [self methodSignatureForSelector:@selector(updateImageAnimated:)];
+        if (sig) {
+            NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+            BOOL animated = NO;
+            [inv setSelector:@selector(updateImageAnimated:)];
+            [inv setTarget:self];
+            [inv setArgument:&animated atIndex:2];
+            [inv invoke];
+        }
+    }
+
+    [self setNeedsDisplay];
+    [self setNeedsLayout];
+}
+
+%new
+- (void)appDataDidSwipeUp:(UIGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateEnded) {
+        [ADDataViewController presentControllerFromSBIconImageView:self fromContextMenu:NO];
+    }
+}
+
+// 智能判断是否允许手势共存，解决多插件重叠触发
+%new
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    if (gestureRecognizer == self.adSwipeGestureRecognizer) {
+        if ([otherGestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]] || 
+            [otherGestureRecognizer isKindOfClass:[UIScreenEdgePanGestureRecognizer class]]) {
+            return NO;
+        }
+        return YES;
+    }
+    return NO;
+}
+
+// 抢占优先级，强行让其他插件的上滑手势失效
+%new
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
+    if (gestureRecognizer == self.adSwipeGestureRecognizer) {
+        if ([otherGestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]]) {
+            UISwipeGestureRecognizer *otherSwipe = (UISwipeGestureRecognizer *)otherGestureRecognizer;
+            if (otherSwipe.direction == UISwipeGestureRecognizerDirectionUp) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+%end
+
+#pragma mark - Custom App Icon Name
+
+%hook SBApplication
+
+- (NSString *)displayName {
+    if ([self respondsToSelector:@selector(bundleIdentifier)]) {
+        NSString *customAppName = [ADSettings customAppNameForBundleIdentifier:self.bundleIdentifier];
+        return customAppName ? : %orig;
+    }
+    return %orig;
+}
+
+%end
+
+
+#pragma mark - Custom Icon Replacement (SBLeafIcon)
+
+%hook SBLeafIcon
+
+// 1. 恢复了原本正确的重绘逻辑（带有 UIGraphicsBeginImageContextWithOptions），这保证了修改后图标能【立即生效】
+- (UIImage *)generateIconImageWithInfo:(struct SBIconImageInfo)info {
+    NSString *bundleID = nil;
+    if ([self respondsToSelector:@selector(applicationBundleIdentifier)]) {
+        bundleID = [self performSelector:@selector(applicationBundleIdentifier)];
+    } else if ([self respondsToSelector:@selector(applicationBundleID)]) {
+        bundleID = [self performSelector:@selector(applicationBundleID)];
+    }
+    
+    if (bundleID) {
+        NSString *customIconPath = [NSString stringWithFormat:@"/var/mobile/Library/Preferences/AppDataIcons/%@.png", bundleID];
+        
+        if ([[NSFileManager defaultManager] fileExistsAtPath:customIconPath]) {
+            UIImage *customImage = [UIImage imageWithContentsOfFile:customIconPath];
+            if (customImage) {
+                UIGraphicsBeginImageContextWithOptions(info.size, NO, info.scale);
+                UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, info.size.width, info.size.height) cornerRadius:info.continuousCornerRadius];
+                [path addClip];
+                [customImage drawInRect:CGRectMake(0, 0, info.size.width, info.size.height)];
+                UIImage *finalIcon = UIGraphicsGetImageFromCurrentImageContext();
+                UIGraphicsEndImageContext();
+                
+                return finalIcon;
+            }
+        }
+    }
+    return %orig;
+}
+
+// 2. 终极修复：拦截 iOS 14+ 动画引擎请求的“无遮罩”纯净图标，这保证了打开/退出软件时【不再闪回原版图标】
+- (UIImage *)unmaskedIconImageWithInfo:(struct SBIconImageInfo)info {
+    NSString *bundleID = nil;
+    if ([self respondsToSelector:@selector(applicationBundleIdentifier)]) {
+        bundleID = [self performSelector:@selector(applicationBundleIdentifier)];
+    } else if ([self respondsToSelector:@selector(applicationBundleID)]) {
+        bundleID = [self performSelector:@selector(applicationBundleID)];
+    }
+    
+    if (bundleID) {
+        NSString *customIconPath = [NSString stringWithFormat:@"/var/mobile/Library/Preferences/AppDataIcons/%@.png", bundleID];
+        
+        if ([[NSFileManager defaultManager] fileExistsAtPath:customIconPath]) {
+            UIImage *customImage = [UIImage imageWithContentsOfFile:customIconPath];
+            if (customImage) {
+                // 无遮罩（unmasked）图像不需要切圆角，但是必须缩放到正确的 size 返回给动画引擎
+                UIGraphicsBeginImageContextWithOptions(info.size, NO, info.scale);
+                [customImage drawInRect:CGRectMake(0, 0, info.size.width, info.size.height)];
+                UIImage *finalIcon = UIGraphicsGetImageFromCurrentImageContext();
+                UIGraphicsEndImageContext();
+                
+                return finalIcon;
+            }
+        }
+    }
+    return %orig;
+}
+
+%end
+
+%end // 结束 SHARED_HOOKS
+
+
+#pragma mark - ForceTouch Menu
+
+%group IOS13_AND_NEWER_HOOKS
+
+%hook SBIconView
+
+- (void)setApplicationShortcutItems:(NSArray *)items {
+    if ([ADSettings forceTouchMenuEnabled] && [self ad_isSupportedIcon]) {
+        NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
+        SBSApplicationShortcutItem *shortcutItem = [ADHelper applicationShortcutItem];
+        if (shortcutItem) {
+            [newItems insertObject:shortcutItem atIndex:0];
+        }
+        %orig(newItems);
+    } else {
+        %orig;
+    }
+}
+
++ (void)activateShortcut:(SBSApplicationShortcutItem *)item withBundleIdentifier:(NSString *)bundleID forIconView:(SBIconView *)iconView {
+    NSLog(@"[AppData]: iconView: %@",iconView);
+    if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
+        [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
+    } else {
+        %orig;
+    }
+}
+
+%new
+- (BOOL)ad_isSupportedIcon {
+    if ([self respondsToSelector:@selector(icon)]) {
+        return ![self.icon isKindOfClass:%c(SBFolderIcon)]
+            && ![self.icon isKindOfClass:%c(SBWidgetIcon)];
+    }
+    return YES;
+}
+
+%end
+
+%hook SBSApplicationShortcutItem
+
+- (BOOL)sbh_isSystemShortcut {
+    if ([self respondsToSelector:@selector(type)]
+        && [self.type respondsToSelector:@selector(isEqualToString:)]
+        && [self.type isEqualToString:kSBApplicationShortcutItemType]) {
+        return YES;
+    }
+    return %orig;
+}
+
+- (NSUInteger)sbh_shortcutSection {
+    if ([self respondsToSelector:@selector(type)]
+        && [self.type respondsToSelector:@selector(isEqualToString:)]
+        && [self.type isEqualToString:kSBApplicationShortcutItemType]) {
+        return 2;
+    }
+    return %orig;
+}
+
+%end
+
+%end // IOS13_AND_NEWER_HOOKS
+
+
+%group IOS12_AND_OLDER_HOOKS
+
+%hook SBUIAppIconForceTouchControllerDataProvider
+
+- (id)applicationShortcutItems {
+    if ([ADSettings forceTouchMenuEnabled]) {
+        NSMutableArray *newItems = [NSMutableArray arrayWithArray:%orig?:@[]];
+        SBSApplicationShortcutItem *shortcutItem = [ADHelper applicationShortcutItem];
+        if (shortcutItem) {
+            [newItems insertObject:shortcutItem atIndex:0];
+        }
+        return newItems;
+    }
+    return %orig;
+}
+
+%end
+
+%hook SBUIAppIconForceTouchController
+
+- (void)appIconForceTouchShortcutViewController:(id)arg1 activateApplicationShortcutItem:(SBSApplicationShortcutItem *)item {
+    if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
+        [self dismissAnimated:YES withCompletionHandler:nil];
+        SBUIAppIconForceTouchControllerDataProvider* _dataProvider = [self valueForKey:@"_dataProvider"];
+        SBIconView *iconView = (SBIconView *)_dataProvider.gestureRecognizer.view;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
+        });
+    } else {
+        %orig;
+    }
+}
+
+%end
+
+%end // IOS12_AND_OLDER_HOOKS
+
+
+%ctor {
+    %init(SHARED_HOOKS);
+    if (@available(iOS 13, *)) {
+        %init(IOS13_AND_NEWER_HOOKS);
+    } else {
+        %init(IOS12_AND_OLDER_HOOKS);
+    }
+}
