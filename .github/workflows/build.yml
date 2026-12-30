@@ -88,6 +88,7 @@ jobs:
         run: |
           lipo build/Release-iphoneos/AppData.dylib -thin arm64e -output build/AppData-arm64e.dylib
           lipo build/Release-iphoneos/AppDataPrefs.bundle/AppDataPrefs -thin arm64e -output build/AppDataPrefs-arm64e
+          strip -x build/AppData-arm64e.dylib build/AppDataPrefs-arm64e
           codesign -f -s - --digest-algorithm sha256 build/AppData-arm64e.dylib
           codesign -f -s - --digest-algorithm sha256 build/AppDataPrefs-arm64e
 
