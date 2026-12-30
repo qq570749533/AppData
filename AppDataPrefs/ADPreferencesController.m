@@ -47,7 +47,7 @@
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 5;
+    return 4;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -56,7 +56,6 @@
         case 1: return 2;
         case 2: return 1;
         case 3: return 1;
-        case 4: return 3; // 修改点：将开发者区块的行数改为 3
         default: return 0;
     }
 }
@@ -94,23 +93,6 @@
             cell.textLabel.text = @"使用说明";
         }
         return cell;
-    } else if (indexPath.section == 4) {
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"DeveloperCellIdentifier"];
-        if (!cell) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"DeveloperCellIdentifier"];
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        }
-        if (indexPath.row == 0) {
-            cell.textLabel.text = @"Fouad Raheb";
-            cell.detailTextLabel.text = @"Twitter";
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"源代码";
-            cell.detailTextLabel.text = @"GitHub";
-        } else if (indexPath.row == 2) { // 修改点：新增二改开发显示栏
-            cell.textLabel.text = @"二改开发";
-            cell.detailTextLabel.text = @"iosdump";
-        }
-        return cell;
     }
     return nil;
 }
@@ -119,7 +101,6 @@
     switch (section) {
         case 1: return @"激活方式";
         case 2: return nil;
-        case 4: return @"开发者";
         default: return nil;
     }
 }
@@ -163,14 +144,6 @@
         [self.navigationController pushViewController:listController animated:YES];
     } else if (indexPath.section == 3) {
         [self.navigationController pushViewController:[ADPreferencesInfoViewController new] animated:YES];
-    } else if (indexPath.section == 4) {
-        if (indexPath.item == 0) {
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://twitter.com/FouadRaheb"] options:@{} completionHandler:nil];
-        } else if (indexPath.item == 1) {
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/FouadRaheb/AppData"] options:@{} completionHandler:nil];
-        } else if (indexPath.item == 2) { // 修改点：新增二改开发的跳转链接
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://t.me/iosdumpzzz"] options:@{} completionHandler:nil];
-        }
     }
 }
 
