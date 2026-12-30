@@ -73,7 +73,7 @@ for base, dirs, files in os.walk(stage):
     for f in sorted(files):
         p = os.path.join(base, f)
         arc = './' + os.path.relpath(p, stage).replace(os.sep, '/')
-        mode = 0o755 if arc.endswith(('.dylib', '/AppDataPrefs')) else 0o644
+        mode = 0o755 if arc.endswith('.dylib') else 0o644
         members.append((arc, p, mode))
 data_tar = make_tar(members)
 os.makedirs('packages', exist_ok=True)

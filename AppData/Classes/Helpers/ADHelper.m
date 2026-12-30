@@ -32,7 +32,6 @@ static NSString *ADCompatiblePath(NSString *rootRelativePath) {
         NSArray<NSString *> *markers = @[
             @"/Library/MobileSubstrate/",
             @"/usr/lib/TweakInject/",
-            @"/Library/PreferenceBundles/",
             @"/Library/Application Support/"
         ];
 

@@ -56,8 +56,6 @@ jobs:
           EOF
           mkdir -p vendor/frameworks/CydiaSubstrate.framework
           echo "" | clang -dynamiclib -arch arm64 -arch arm64e -isysroot "$IOS_SDK" -install_name @rpath/CydiaSubstrate.framework/CydiaSubstrate -o vendor/frameworks/CydiaSubstrate.framework/CydiaSubstrate -x c -
-          mkdir -p vendor/frameworks/Preferences.framework
-          echo "" | clang -dynamiclib -arch arm64 -arch arm64e -isysroot "$IOS_SDK" -install_name /System/Library/PrivateFrameworks/Preferences.framework/Preferences -o vendor/frameworks/Preferences.framework/Preferences -x c -
           rm -rf /tmp/logos
           git clone --depth=1 https://github.com/theos/logos.git /tmp/logos
 
@@ -75,30 +73,20 @@ jobs:
             FRAMEWORK_SEARCH_PATHS="$(pwd)/vendor/frameworks" \
             OTHER_LDFLAGS="-undefined dynamic_lookup -rpath /Library/Frameworks -rpath /var/jb/Library/Frameworks -rpath @loader_path/.jbroot/Library/Frameworks" \
             -quiet build
-          xcodebuild -project AppData.xcodeproj -scheme AppDataPrefs -configuration Release ARCHS="arm64 arm64e" SYMROOT="$(pwd)/build" \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="" \
-            HEADER_SEARCH_PATHS="$(pwd)/vendor/include" \
-            FRAMEWORK_SEARCH_PATHS="$(pwd)/vendor/frameworks" \
-            OTHER_LDFLAGS="-undefined dynamic_lookup -rpath /Library/Frameworks -rpath /var/jb/Library/Frameworks -rpath @loader_path/.jbroot/Library/Frameworks" \
-            -quiet build
-          ls -l build/Release-iphoneos/AppData.dylib build/Release-iphoneos/AppDataPrefs.bundle/AppDataPrefs
+          ls -l build/Release-iphoneos/AppData.dylib
           lipo -info build/Release-iphoneos/AppData.dylib
 
       - name: Thin arm64e and sign (codesign instead of ldid)
         run: |
           lipo build/Release-iphoneos/AppData.dylib -thin arm64e -output build/AppData-arm64e.dylib
-          lipo build/Release-iphoneos/AppDataPrefs.bundle/AppDataPrefs -thin arm64e -output build/AppDataPrefs-arm64e
-          strip -x build/AppData-arm64e.dylib build/AppDataPrefs-arm64e
+          strip -x build/AppData-arm64e.dylib
           codesign -f -s - --digest-algorithm sha256 build/AppData-arm64e.dylib
-          codesign -f -s - --digest-algorithm sha256 build/AppDataPrefs-arm64e
 
       - name: Package Roothide DEB (Intel, no brew)
         run: |
           rm -rf Package_Roothide packages
           cp -r AppData/Package Package_Roothide
           cp build/AppData-arm64e.dylib Package_Roothide/Library/MobileSubstrate/DynamicLibraries/AppData.dylib
-          cp -a build/Release-iphoneos/AppDataPrefs.bundle/. Package_Roothide/Library/PreferenceBundles/AppDataPrefs.bundle/
-          cp build/AppDataPrefs-arm64e Package_Roothide/Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs
           find Package_Roothide -name '*.dSYM' -type d -exec rm -rf {} + 2>/dev/null || true
           find Package_Roothide -name '_CodeSignature' -type d -exec rm -rf {} + 2>/dev/null || true
           sh scripts/pack-deb.sh
@@ -137,7 +125,8 @@ jobs:
           print('dylib cputype 0x%x subtype 0x%x filetype %d size %d' % (ct & 0xffffffff, cs & 0xffffffff, ft, len(d)))
           assert (ct & 0xffffffff) == 0x100000c and ft == 6
           assert (out / 'Library/MobileSubstrate/DynamicLibraries/AppData.plist').is_file()
-          assert (out / 'Library/PreferenceBundles/AppDataPrefs.bundle/AppDataPrefs').is_file()
+          assert not (out / 'Library/PreferenceBundles').exists(), 'prefs bundle still packaged'
+          assert not (out / 'Library/PreferenceLoader').exists(), 'prefs loader still packaged'
           PY
 
       - uses: actions/upload-artifact@v4
