@@ -21,5 +21,6 @@ typedef void(^ADActionBarBlock)(void);
 - (void)showLoadingIndicatorForItemAtIndex:(NSInteger)index;
 
 - (void)setItemEnabled:(BOOL)enabled atIndex:(NSInteger)index;
+- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index;
 
 @end

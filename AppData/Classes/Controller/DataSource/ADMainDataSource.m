@@ -605,17 +605,18 @@
                     }
                 }];
 
-                // 6. Uninstall App
+                // 6. Uninstall App：默认保留数据，长按来回切换保留数据/彻底卸载
+                __block BOOL thoroughUninstall = NO;
                 [actionsBar addItemWithTitle:@"卸载应用"
-                                      detail:@"彻底卸载"
+                                      detail:@"保留数据"
                                        image:[ADHelper imageNamed:@"OffloadApp"]
                                      handler:^{
-                    if (self.appData.isDeletable) {
+                    if (!self.appData.isDeletable) return;
+                    NSInteger itemIndex = 5;
+                    if (thoroughUninstall) {
                         [self showDestructiveConfirmationAlertWithTitle:@"卸载应用" message:@"这将彻底卸载该应用并删除其所有数据。\n此操作不可撤销！"
                                                            confirmTitle:@"卸载" confirmHandler:^{
-                            NSInteger itemIndex = 5;
                             [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
-
                             [self.appData uninstallAppWithCompletion:^(BOOL success) {
                                 [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
                                 if (success) {
@@ -629,8 +630,22 @@
                                 }
                             }];
                         }];
+                    } else {
+                        [self showDestructiveConfirmationAlertWithTitle:@"卸载应用" message:@"卸载应用但保留其文稿和数据，重新安装后可恢复数据。"
+                                                           confirmTitle:@"卸载" confirmHandler:^{
+                            [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
+                            [self.appData offloadAppWithCompletion:^{
+                                [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
+                                [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                                [self.dataViewController dismiss];
+                            }];
+                        }];
                     }
                 }];
+                [actionsBar setLongPressHandler:^{
+                    thoroughUninstall = !thoroughUninstall;
+                    [weakActionsBar setDetail:(thoroughUninstall ? @"彻底卸载" : @"保留数据") forItemAtIndex:5];
+                } forItemAtIndex:5];
 
                 if (!self.appData.isApplication) {
                     [actionsBar setItemEnabled:NO atIndex:2];

@@ -76,5 +76,6 @@
 #pragma mark - Uninstall App
 
 - (void)uninstallAppWithCompletion:(void(^)(BOOL success))completion;
+- (void)offloadAppWithCompletion:(void(^)(void))completion;
 
 @end

@@ -385,6 +385,23 @@
     });
 }
 
+#pragma mark - Offload App (保留数据)
+- (void)offloadAppWithCompletion:(void(^)(void))completion {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        Class coordinator = NSClassFromString(@"IXAppInstallCoordinator");
+        if ([coordinator respondsToSelector:@selector(demoteAppToPlaceholderWithBundleID:forReason:waitForDeletion:completion:)]) {
+            [coordinator demoteAppToPlaceholderWithBundleID:self.bundleIdentifier forReason:1 waitForDeletion:YES completion:^{
+                dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(); });
+            }];
+        } else if ([coordinator respondsToSelector:@selector(demoteAppToPlaceholderWithBundleID:forReason:error:)]) {
+            [coordinator demoteAppToPlaceholderWithBundleID:self.bundleIdentifier forReason:1 error:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(); });
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(); });
+        }
+    });
+}
+
 #pragma mark - Uninstall App
 // 这里的卸载逻辑保留了我们改写的彻底卸载
 - (void)uninstallAppWithCompletion:(void(^)(BOOL success))completion {

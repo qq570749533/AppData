@@ -14,6 +14,8 @@
 
 @interface ADActionButton : UIButton
 @property (nonatomic, strong) ADActionBarBlock actionBlock;
+@property (nonatomic, strong) ADActionBarBlock longPressBlock;
+@property (nonatomic, assign) BOOL suppressNextTouchUpInside;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *detailLabel;
 @property (nonatomic, strong) UIImageView *actionImageView;
@@ -141,8 +143,32 @@
     [button.actionImageView setHidden:NO];
 }
 
+- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index {
+    ADActionButton *button = [self.arrangedSubviews objectAtIndex:index];
+    button.longPressBlock = handler;
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(buttonLongPressed:)];
+    longPress.minimumPressDuration = 0.45;
+    longPress.cancelsTouchesInView = NO;
+    [button addGestureRecognizer:longPress];
+}
+
+- (void)buttonLongPressed:(UILongPressGestureRecognizer *)recognizer {
+    if (recognizer.state != UIGestureRecognizerStateBegan) return;
+    ADActionButton *button = (ADActionButton *)recognizer.view;
+    if (!button.enabled || !button.longPressBlock) return;
+    button.suppressNextTouchUpInside = YES;
+    [self setSubviewsOfButton:button highlighted:NO];
+    UIImpactFeedbackGenerator *feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [feedback impactOccurred];
+    button.longPressBlock();
+}
+
 - (void)buttonTouchUpInside:(ADActionButton *)button {
     [self setSubviewsOfButton:button highlighted:NO];
+    if (button.suppressNextTouchUpInside) {
+        button.suppressNextTouchUpInside = NO;
+        return;
+    }
     if (button.actionBlock) {
         [[UISelectionFeedbackGenerator new] selectionChanged];
         button.actionBlock();
@@ -154,6 +180,7 @@
 }
 
 - (void)touchUpOutside:(ADActionButton *)button {
+    button.suppressNextTouchUpInside = NO;
     [self setSubviewsOfButton:button highlighted:NO];
 }
 
