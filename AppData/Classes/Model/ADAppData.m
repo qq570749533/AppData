@@ -356,6 +356,84 @@
     });
 }
 
+// 单次遍历同时算缓存大小与数据大小：Library 只扫一遍（顺带统计其中 Caches 部分），tmp 只扫一遍（两边都计入），避免面板打开时重复遍历重叠目录
+- (BOOL)ad_allocatedSize:(unsigned long long *)size cachesSize:(unsigned long long *)cachesSize ofDirectoryAtURL:(NSURL *)directoryURL cachesPathPrefix:(NSString *)cachesPathPrefix {
+    unsigned long long accumulatedSize = 0;
+    unsigned long long accumulatedCachesSize = 0;
+    NSArray *prefetchedProperties = @[NSURLIsRegularFileKey, NSURLFileAllocatedSizeKey, NSURLTotalFileAllocatedSizeKey];
+    __block BOOL errorDidOccur = NO;
+    NSDirectoryEnumerator *enumerator = [[NSFileManager defaultManager] enumeratorAtURL:directoryURL
+                                                             includingPropertiesForKeys:prefetchedProperties
+                                                                                options:(NSDirectoryEnumerationOptions)0
+                                                                           errorHandler:^BOOL(NSURL *url, NSError *localError) {
+        errorDidOccur = YES;
+        return NO;
+    }];
+    for (NSURL *contentItemURL in enumerator) {
+        if (errorDidOccur) return NO;
+        NSNumber *isRegularFile;
+        if (![contentItemURL getResourceValue:&isRegularFile forKey:NSURLIsRegularFileKey error:nil]) return NO;
+        if (![isRegularFile boolValue]) continue;
+        NSNumber *fileSize;
+        if (![contentItemURL getResourceValue:&fileSize forKey:NSURLTotalFileAllocatedSizeKey error:nil]) return NO;
+        if (fileSize == nil) {
+            if (![contentItemURL getResourceValue:&fileSize forKey:NSURLFileAllocatedSizeKey error:nil]) return NO;
+        }
+        unsigned long long itemSize = [fileSize unsignedLongLongValue];
+        accumulatedSize += itemSize;
+        if (cachesPathPrefix && [contentItemURL.path hasPrefix:cachesPathPrefix]) {
+            accumulatedCachesSize += itemSize;
+        }
+    }
+    if (errorDidOccur) return NO;
+    if (size) *size = accumulatedSize;
+    if (cachesSize) *cachesSize = accumulatedCachesSize;
+    return YES;
+}
+
+- (void)getCachesAndAppUsageSizesWithCompletion:(void(^)(NSString *cachesSize, NSString *appUsageSize))completion {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        unsigned long long cachesTotal = 0;
+        unsigned long long usageTotal = 0;
+        NSFileManager *fm = [NSFileManager defaultManager];
+
+        NSURL *libraryURL = [self appLibraryDirectoryURL];
+        if (libraryURL && [fm fileExistsAtPath:libraryURL.path]) {
+            NSString *cachesPath = [self cacheDirectoryURL].path;
+            NSString *cachesPrefix = [cachesPath hasSuffix:@"/"] ? cachesPath : [cachesPath stringByAppendingString:@"/"];
+            unsigned long long librarySize = 0;
+            unsigned long long libraryCachesSize = 0;
+            if ([self ad_allocatedSize:&librarySize cachesSize:&libraryCachesSize ofDirectoryAtURL:libraryURL cachesPathPrefix:cachesPrefix]) {
+                usageTotal += librarySize;
+                cachesTotal += libraryCachesSize;
+            }
+        }
+
+        NSURL *tmpURL = [self tmpDirectoryURL];
+        if (tmpURL && [fm fileExistsAtPath:tmpURL.path]) {
+            unsigned long long tmpSize = 0;
+            if ([self ad_allocatedSize:&tmpSize cachesSize:NULL ofDirectoryAtURL:tmpURL cachesPathPrefix:nil]) {
+                usageTotal += tmpSize;
+                cachesTotal += tmpSize;
+            }
+        }
+
+        NSURL *documentsURL = [self appDocumentsDirectoryURL];
+        if (documentsURL && [fm fileExistsAtPath:documentsURL.path]) {
+            unsigned long long documentsSize = 0;
+            if ([self ad_allocatedSize:&documentsSize cachesSize:NULL ofDirectoryAtURL:documentsURL cachesPathPrefix:nil]) {
+                usageTotal += documentsSize;
+            }
+        }
+
+        NSString *cachesFormatted = [NSByteCountFormatter stringFromByteCount:cachesTotal countStyle:NSByteCountFormatterCountStyleFile];
+        NSString *usageFormatted = [NSByteCountFormatter stringFromByteCount:usageTotal countStyle:NSByteCountFormatterCountStyleFile];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(cachesFormatted, usageFormatted);
+        });
+    });
+}
+
 - (void)resetDiskContentWithCompletion:(void(^)())completion {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, self.bundleIdentifier, 1, NULL);

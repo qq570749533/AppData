@@ -665,14 +665,11 @@
                 }
 
                 [actionsBar showLoadingIndicatorForItemAtIndex:1];
-                [self.appData getCachesDirectorySizeWithCompletion:^(NSString *formattedSize) {
-                    [actionsBar setDetail:formattedSize forItemAtIndex:1];
-                    [actionsBar hideLoadingIndicatorForItemAtIndex:1];
-                }];
-
                 [actionsBar showLoadingIndicatorForItemAtIndex:2];
-                [self.appData getAppUsageDirectorySizeWithCompletion:^(NSString *formattedSize) {
-                    [actionsBar setDetail:formattedSize forItemAtIndex:2];
+                [self.appData getCachesAndAppUsageSizesWithCompletion:^(NSString *cachesSize, NSString *appUsageSize) {
+                    [actionsBar setDetail:cachesSize forItemAtIndex:1];
+                    [actionsBar hideLoadingIndicatorForItemAtIndex:1];
+                    [actionsBar setDetail:appUsageSize forItemAtIndex:2];
                     [actionsBar hideLoadingIndicatorForItemAtIndex:2];
                 }];
             }

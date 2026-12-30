@@ -67,6 +67,7 @@
 #pragma mark - Caches
 
 - (void)getCachesDirectorySizeWithCompletion:(void(^)(NSString *formattedSize))completion;
+- (void)getCachesAndAppUsageSizesWithCompletion:(void(^)(NSString *cachesSize, NSString *appUsageSize))completion;
 - (void)clearAppCachesWithCompletion:(void(^)())completion;
 
 #pragma mark - App Badges

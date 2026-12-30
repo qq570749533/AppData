@@ -88,11 +88,8 @@ static NSString *ADBundleIDForIcon(id icon) {
 %hook SBApplication
 
 - (NSString *)displayName {
-    if ([self respondsToSelector:@selector(bundleIdentifier)]) {
-        NSString *customAppName = [ADSettings customAppNameForBundleIdentifier:self.bundleIdentifier];
-        return customAppName ? : %orig;
-    }
-    return %orig;
+    NSString *customAppName = [ADSettings customAppNameForBundleIdentifier:self.bundleIdentifier];
+    return customAppName ? : %orig;
 }
 
 %end
@@ -104,12 +101,14 @@ static NSString *ADBundleIDForIcon(id icon) {
 
 // 1. 恢复了原本正确的重绘逻辑（带有 UIGraphicsBeginImageContextWithOptions），这保证了修改后图标能【立即生效】
 - (UIImage *)generateIconImageWithInfo:(struct SBIconImageInfo)info {
+    if (ADCustomIconBundleIDs().count == 0) return %orig;
     UIImage *customIcon = ADCustomIconImage(ADBundleIDForIcon(self), info, YES);
     return customIcon ?: %orig;
 }
 
 // 2. 终极修复：拦截 iOS 14+ 动画引擎请求的“无遮罩”纯净图标，这保证了打开/退出软件时【不再闪回原版图标】
 - (UIImage *)unmaskedIconImageWithInfo:(struct SBIconImageInfo)info {
+    if (ADCustomIconBundleIDs().count == 0) return %orig;
     UIImage *customIcon = ADCustomIconImage(ADBundleIDForIcon(self), info, NO);
     return customIcon ?: %orig;
 }
