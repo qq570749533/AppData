@@ -137,6 +137,25 @@ static NSString *ADBundleIDForIcon(id icon) {
     }
 }
 
+// 冗余触发:文件夹内非编辑状态选菜单项时,文件夹关闭(系统行为或
+// 系统军刀优雅关闭手势)可能取消后续 activateShortcut,面板永远不呈。
+// shouldActivate 在激活前先被问到,这里先排队呈现;activateShortcut
+// 若也触发,由呈现层按 bundle 去重,只呈一次。
+- (BOOL)shouldActivateApplicationShortcutItem:(SBSApplicationShortcutItem *)item atIndex:(long)index {
+    if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
+        NSString *bundleID = nil;
+        id icon = [self respondsToSelector:@selector(icon)] ? [self icon] : nil;
+        if ([icon respondsToSelector:@selector(applicationBundleIdentifier)]) {
+            bundleID = [icon performSelector:@selector(applicationBundleIdentifier)];
+        } else if ([icon respondsToSelector:@selector(applicationBundleID)]) {
+            bundleID = [icon performSelector:@selector(applicationBundleID)];
+        }
+        [ADDataViewController presentControllerFromSBIconView:self bundleIdentifier:bundleID fromContextMenu:YES];
+        return YES;
+    }
+    return %orig;
+}
+
 + (void)activateShortcut:(SBSApplicationShortcutItem *)item withBundleIdentifier:(NSString *)bundleID forIconView:(SBIconView *)iconView {
     if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
         [ADDataViewController presentControllerFromSBIconView:iconView bundleIdentifier:bundleID fromContextMenu:YES];

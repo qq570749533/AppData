@@ -37,6 +37,7 @@
 @property (nonatomic, strong) ADMoreDataSource *moreDataSource;
 
 @property (nonatomic, assign) BOOL isCopyingIdentifier;
+@property (nonatomic, assign) BOOL ad_userDismissed;
 
 @property (nonatomic, strong) UIScreenEdgePanGestureRecognizer *screenEdgeGesture;
 @property (nonatomic, weak) UIScrollView *desktopScrollView;
@@ -44,6 +45,10 @@
 @end
 
 static UIWindow *ADPanelWindow = nil;
+// 去重:shouldActivate 与 activateShortcut 两个触发点都会请求呈现,
+// 同一 bundle 在呈现待执行/面板已存在时只认第一次。
+static NSString *ADPresentPendingBundleID = nil;
+static BOOL ADPresentPending = NO;
 
 @implementation ADDataViewController
 
@@ -215,6 +220,14 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
             return;
         }
         
+        // 去重:同一应用的呈现已排队或面板窗口已存在时,第二次触发直接忽略。
+        if ((ADPresentPending || ADPanelWindow)
+            && [ADPresentPendingBundleID isEqualToString:bundleID]) {
+            return;
+        }
+        ADPresentPending = YES;
+        ADPresentPendingBundleID = [bundleID copy];
+
         ADAppData *appData = [ADAppData appDataForBundleIdentifier:bundleID iconImage:iconImageView.contentsImage];
         if (appData) {
             appData.iconView = iconView;
@@ -258,10 +271,26 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
             // 独立窗口建在看不见的场景里，表现为偶尔打不开；编辑状态
             // 文件夹不关闭、图标还在窗口里，所以能打开。
             UIWindowScene *capturedScene = iconView.window.windowScene;
-            NSTimeInterval initialDelay = contextMenu ? 0.4 : 0;
+            // 文件夹内非编辑状态选菜单项后文件夹会关闭(系统军刀优雅关闭
+            // 手势也会关),关闭动画期间呈现会被系统收掉;编辑状态文件夹
+            // 不关所以能打开。文件夹内等关闭动画结束再呈现。
+            BOOL inFolder = NO;
+            for (UIView *ancestor = iconView.superview; ancestor; ancestor = ancestor.superview) {
+                NSString *name = NSStringFromClass([ancestor class]);
+                if ([name containsString:@"FolderContainer"]
+                    || ([name containsString:@"FolderView"] && ![name containsString:@"Root"])) {
+                    inFolder = YES;
+                    break;
+                }
+            }
+            NSTimeInterval initialDelay = contextMenu ? (inFolder ? 0.85 : 0.4) : 0;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(initialDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                ADPresentPending = NO;
                 [self ad_presentDataViewController:dataViewController iconView:iconView scene:capturedScene attempt:0];
             });
+        } else {
+            ADPresentPending = NO;
+            ADPresentPendingBundleID = nil;
         }
     } else {
         [self showAlertFromViewController:rootController
@@ -346,18 +375,35 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
         if (ADPanelWindow != window) return;
         [container presentViewController:dataViewController animated:YES completion:^{
             if (dataViewController.presentingViewController) {
-                // 看门狗：呈现成功但面板视图不在本窗口（或窗口被系统藏掉）时，
-                // 先重新置前；仍不在则拆窗重试，避免“点了没反应”。
+                // 看门狗:文件夹关闭动画可能把刚呈现的面板收掉(presenting
+                // 变 nil)或藏掉窗口。旧版 presenting 为 nil 时直接放弃,
+                // 表现为文件夹内非编辑状态点了没反应。现只要不是用户主动
+                // 关闭,就拆窗重呈,最多 5 次。
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    if (ADPanelWindow != window) return;
-                    if (!dataViewController.presentingViewController || dataViewController.isBeingDismissed) return;
-                    if (dataViewController.view.window == window && !window.hidden) return;
-                    [window makeKeyAndVisible];
-                    if (dataViewController.view.window != window && attempt < 5) {
-                        [self ad_teardownPanelWindow];
+                    if (dataViewController.ad_userDismissed) return;
+                    if (ADPanelWindow == window
+                        && dataViewController.presentingViewController
+                        && dataViewController.view.window == window
+                        && !window.hidden) return;
+                    if (attempt >= 5) {
+                        if (ADPanelWindow == window) [self ad_teardownPanelWindow];
+                        ADPresentPendingBundleID = nil;
+                        if (dataViewController.desktopScrollView) {
+                            dataViewController.desktopScrollView.scrollEnabled = YES;
+                        }
+                        return;
+                    }
+                    if (ADPanelWindow == window) [self ad_teardownPanelWindow];
+                    if (dataViewController.presentingViewController) {
                         [dataViewController dismissViewControllerAnimated:NO completion:^{
-                            [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
+                            });
                         }];
+                    } else {
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                            [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
+                        });
                     }
                 });
                 return;
@@ -408,6 +454,8 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 }
 
 - (void)dismiss {
+    self.ad_userDismissed = YES;
+    ADPresentPendingBundleID = nil;
     [self dismissAppDataControllerAnimated:YES completion:nil];
 }
 
