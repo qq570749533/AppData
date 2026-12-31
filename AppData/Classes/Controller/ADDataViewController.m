@@ -43,6 +43,8 @@
 
 @end
 
+static UIWindow *ADPanelWindow = nil;
+
 @implementation ADDataViewController
 
 #pragma mark - Icon Helpers
@@ -286,30 +288,53 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
     return top;
 }
 
++ (void)ad_teardownPanelWindow {
+    UIWindow *window = ADPanelWindow;
+    ADPanelWindow = nil;
+    window.hidden = YES;
+    window.rootViewController = nil;
+}
+
+// 文件夹内图标的祖先/呈现上下文是文件夹控制器，面板从它呈现会被
+// 裁在文件夹视图内（或被文件夹背景盖住），表现为点了无法展开；
+// 上一版改走顶层控制器仍会沿 presented 链落回文件夹控制器。
+// 改在独立全屏窗口里呈现，彻底绕开桌面/文件夹的控制器层级，
+// 桌面与文件夹内走同一条路径。
 + (void)ad_presentDataViewController:(ADDataViewController *)dataViewController iconView:(SBIconView *)iconView attempt:(NSUInteger)attempt {
     if (dataViewController.presentingViewController) return;
-    UIViewController *presenter = [self ad_topmostViewControllerForIconView:iconView];
-    BOOL busy = !presenter
-        || presenter.isBeingDismissed
-        || presenter.isBeingPresented
-        || (presenter.presentedViewController && presenter.presentedViewController.isBeingDismissed)
-        || !presenter.view.window;
-    if (busy) {
-        if (attempt < 10) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [self ad_presentDataViewController:dataViewController iconView:iconView attempt:attempt + 1];
-            });
+    [self ad_teardownPanelWindow];
+
+    UIWindowScene *scene = iconView.window.windowScene;
+    if (!scene) {
+        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+            if ([candidate isKindOfClass:[UIWindowScene class]]) {
+                scene = (UIWindowScene *)candidate;
+                break;
+            }
         }
-        return;
     }
-    [presenter presentViewController:dataViewController animated:YES completion:^{
-        // 呈现被系统吞掉时（presentingViewController 仍为空）有限重试
-        if (!dataViewController.presentingViewController && attempt < 10) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [self ad_presentDataViewController:dataViewController iconView:iconView attempt:attempt + 1];
-            });
-        }
-    }];
+    UIWindow *window = scene ? [[UIWindow alloc] initWithWindowScene:scene]
+                             : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    window.frame = [UIScreen mainScreen].bounds;
+    window.windowLevel = UIWindowLevelAlert + 1;
+    window.backgroundColor = [UIColor clearColor];
+
+    UIViewController *container = [UIViewController new];
+    container.view.backgroundColor = [UIColor clearColor];
+    container.definesPresentationContext = YES;
+    window.rootViewController = container;
+    ADPanelWindow = window;
+    [window makeKeyAndVisible];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (ADPanelWindow != window) return;
+        [container presentViewController:dataViewController animated:YES completion:^{
+            // 呈现被吞时拆掉窗口，避免透明窗口挡住桌面触摸
+            if (!dataViewController.presentingViewController) {
+                [self ad_teardownPanelWindow];
+            }
+        }];
+    });
 }
 
 - (void)viewDidLoad {
@@ -364,6 +389,15 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
         if (self.desktopScrollView) {
             self.desktopScrollView.scrollEnabled = YES;
         }
+    }
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    // 面板真正关闭后拆掉独立窗口；从面板弹出相册/提示框时
+    // isBeingDismissed 为 NO，不拆。
+    if (self.isBeingDismissed) {
+        [self.class ad_teardownPanelWindow];
     }
 }
 
