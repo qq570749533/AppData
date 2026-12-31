@@ -142,6 +142,10 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 #pragma mark - Used from Force Touch Menu
 
 + (void)presentControllerFromSBIconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
+    [self presentControllerFromSBIconView:iconView bundleIdentifier:nil fromContextMenu:contextMenu];
+}
+
++ (void)presentControllerFromSBIconView:(SBIconView *)iconView bundleIdentifier:(NSString *)bundleIdentifier fromContextMenu:(BOOL)contextMenu {
     if (!iconView) {
         [self showAlertWithTitle:@"AppData" message:[NSString stringWithFormat:@"Could not fetch app data.\n\nError: Empty icon view."]];
         return;
@@ -170,7 +174,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
         [self showAlertWithTitle:@"AppData" message:[NSString stringWithFormat:@"Could not fetch app data.\n\nError: could not find icon image view."]];
         return;
     }
-    [self presentControllerFromSBIconImageView:_iconImageView iconView:iconView fromContextMenu:contextMenu];
+    [self presentControllerFromSBIconImageView:_iconImageView iconView:iconView bundleIdentifier:bundleIdentifier fromContextMenu:contextMenu];
 }
 
 #pragma mark - Used from Swipe Up
@@ -180,38 +184,24 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
     if (![iconView respondsToSelector:@selector(icon)]) {
         iconView = (SBIconView *)[iconView superview];
     }
-    [self presentControllerFromSBIconImageView:iconImageView iconView:iconView fromContextMenu:contextMenu];
+    [self presentControllerFromSBIconImageView:iconImageView iconView:iconView bundleIdentifier:nil fromContextMenu:contextMenu];
 }
 
 #pragma mark - Internal
 
-+ (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView iconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
-    
-    // 获取 RootController，增强 iOS 15/16 兼容性
-    UIViewController *rootController = nil;
-    if ([iconImageView respondsToSelector:@selector(_viewControllerForAncestor)]) {
-        rootController = [iconImageView _viewControllerForAncestor];
-    } else if ([iconView respondsToSelector:@selector(_viewControllerForAncestor)]) {
-        rootController = [iconView _viewControllerForAncestor];
-    }
-    
-    // Fallback 到 window root controller
-    if (!rootController) {
-        UIWindow *window = iconView.window;
-        if (!window) window = [UIApplication sharedApplication].keyWindow;
-        rootController = window.rootViewController;
-        while (rootController.presentedViewController) {
-            rootController = rootController.presentedViewController;
-        }
-    }
++ (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView iconView:(SBIconView *)iconView bundleIdentifier:(NSString *)preferredBundleIdentifier fromContextMenu:(BOOL)contextMenu {
+    // 文件夹内图标的祖先是文件夹控制器，长按菜单收起时它在呈现/收起链上，
+    // 从它 present 会静默失败。统一改走 keyWindow 顶层控制器（见下方呈现重试）。
+    UIViewController *rootController = [self ad_topmostViewControllerForIconView:iconView];
     
     // iOS 15+ 兼容新的 BundleID 提取逻辑
     if ([iconView respondsToSelector:@selector(icon)] && [iconImageView respondsToSelector:@selector(contentsImage)]) {
         SBIcon *icon = iconView.icon;
-        NSString *bundleID = nil;
-        if ([icon respondsToSelector:@selector(applicationBundleIdentifier)]) {
+        NSString *bundleID = preferredBundleIdentifier.length ? preferredBundleIdentifier : nil;
+        if (!bundleID && [icon respondsToSelector:@selector(applicationBundleIdentifier)]) {
             bundleID = [icon performSelector:@selector(applicationBundleIdentifier)];
-        } else if ([icon respondsToSelector:@selector(applicationBundleID)]) {
+        }
+        if (!bundleID && [icon respondsToSelector:@selector(applicationBundleID)]) {
             bundleID = [icon performSelector:@selector(applicationBundleID)];
         }
         
@@ -256,17 +246,15 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
                                       containerView.frame.size.height/2 - size.height/2,
                                       size.width, size.height);
                 };
-                if (contextMenu) {
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                        [rootController presentViewController:dataViewController animated:YES completion:nil];
-                    });
-                } else {
-                    [rootController presentViewController:dataViewController animated:YES completion:nil];
-                }
             } else {
                 dataViewController.dockDismissed = [self.class dismissFloatingDockIfNeededWithCompletion:nil];
-                [rootController presentViewController:dataViewController animated:YES completion:nil];
             }
+            // 长按菜单来源先等菜单收起再呈现（桌面/文件夹内一致），
+            // 呈现目标每次重试时重新取顶层控制器，避免拿到正在收起的控制器。
+            NSTimeInterval initialDelay = contextMenu ? 0.35 : 0;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(initialDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [self ad_presentDataViewController:dataViewController iconView:iconView attempt:0];
+            });
         }
     } else {
         [self showAlertFromViewController:rootController
@@ -274,6 +262,54 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
                                   message:[NSString stringWithFormat:@"Could not fetch app data.\n\n%@ is not a valid icon class.", [iconView class]]
                               cancelTitle:@"Okay"];
     }
+}
+
+
+#pragma mark - Presentation Helpers
+
++ (UIViewController *)ad_topmostViewControllerForIconView:(SBIconView *)iconView {
+    UIWindow *window = iconView.window;
+    if (!window) {
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+            for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
+                if (candidate.isKeyWindow) { window = candidate; break; }
+            }
+            if (window) break;
+        }
+    }
+    if (!window) window = [UIApplication sharedApplication].keyWindow;
+    UIViewController *top = window.rootViewController;
+    while (top.presentedViewController && !top.presentedViewController.isBeingDismissed) {
+        top = top.presentedViewController;
+    }
+    return top;
+}
+
++ (void)ad_presentDataViewController:(ADDataViewController *)dataViewController iconView:(SBIconView *)iconView attempt:(NSUInteger)attempt {
+    if (dataViewController.presentingViewController) return;
+    UIViewController *presenter = [self ad_topmostViewControllerForIconView:iconView];
+    BOOL busy = !presenter
+        || presenter.isBeingDismissed
+        || presenter.isBeingPresented
+        || (presenter.presentedViewController && presenter.presentedViewController.isBeingDismissed)
+        || !presenter.view.window;
+    if (busy) {
+        if (attempt < 10) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [self ad_presentDataViewController:dataViewController iconView:iconView attempt:attempt + 1];
+            });
+        }
+        return;
+    }
+    [presenter presentViewController:dataViewController animated:YES completion:^{
+        // 呈现被系统吞掉时（presentingViewController 仍为空）有限重试
+        if (!dataViewController.presentingViewController && attempt < 10) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [self ad_presentDataViewController:dataViewController iconView:iconView attempt:attempt + 1];
+            });
+        }
+    }];
 }
 
 - (void)viewDidLoad {

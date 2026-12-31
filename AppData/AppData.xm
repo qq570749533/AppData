@@ -139,7 +139,7 @@ static NSString *ADBundleIDForIcon(id icon) {
 
 + (void)activateShortcut:(SBSApplicationShortcutItem *)item withBundleIdentifier:(NSString *)bundleID forIconView:(SBIconView *)iconView {
     if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
-        [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
+        [ADDataViewController presentControllerFromSBIconView:iconView bundleIdentifier:bundleID fromContextMenu:YES];
     } else {
         %orig;
     }
