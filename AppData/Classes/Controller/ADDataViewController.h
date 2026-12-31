@@ -19,7 +19,6 @@
 - (instancetype)initWithAppData:(ADAppData *)data;
 
 + (void)presentControllerFromSBIconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu;
-+ (void)presentControllerFromSBIconView:(SBIconView *)iconView bundleIdentifier:(NSString *)bundleIdentifier fromContextMenu:(BOOL)contextMenu;
 + (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView fromContextMenu:(BOOL)contextMenu;
 
 - (void)switchTableViews;

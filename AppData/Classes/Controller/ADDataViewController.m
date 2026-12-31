@@ -37,18 +37,11 @@
 @property (nonatomic, strong) ADMoreDataSource *moreDataSource;
 
 @property (nonatomic, assign) BOOL isCopyingIdentifier;
-@property (nonatomic, assign) BOOL ad_userDismissed;
 
 @property (nonatomic, strong) UIScreenEdgePanGestureRecognizer *screenEdgeGesture;
 @property (nonatomic, weak) UIScrollView *desktopScrollView;
 
 @end
-
-static UIWindow *ADPanelWindow = nil;
-// 去重:shouldActivate 与 activateShortcut 两个触发点都会请求呈现,
-// 同一 bundle 在呈现待执行/面板已存在时只认第一次。
-static NSString *ADPresentPendingBundleID = nil;
-static BOOL ADPresentPending = NO;
 
 @implementation ADDataViewController
 
@@ -149,10 +142,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 #pragma mark - Used from Force Touch Menu
 
 + (void)presentControllerFromSBIconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
-    [self presentControllerFromSBIconView:iconView bundleIdentifier:nil fromContextMenu:contextMenu];
-}
-
-+ (void)presentControllerFromSBIconView:(SBIconView *)iconView bundleIdentifier:(NSString *)bundleIdentifier fromContextMenu:(BOOL)contextMenu {
     if (!iconView) {
         [self showAlertWithTitle:@"AppData" message:[NSString stringWithFormat:@"Could not fetch app data.\n\nError: Empty icon view."]];
         return;
@@ -181,7 +170,7 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
         [self showAlertWithTitle:@"AppData" message:[NSString stringWithFormat:@"Could not fetch app data.\n\nError: could not find icon image view."]];
         return;
     }
-    [self presentControllerFromSBIconImageView:_iconImageView iconView:iconView bundleIdentifier:bundleIdentifier fromContextMenu:contextMenu];
+    [self presentControllerFromSBIconImageView:_iconImageView iconView:iconView fromContextMenu:contextMenu];
 }
 
 #pragma mark - Used from Swipe Up
@@ -191,24 +180,38 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
     if (![iconView respondsToSelector:@selector(icon)]) {
         iconView = (SBIconView *)[iconView superview];
     }
-    [self presentControllerFromSBIconImageView:iconImageView iconView:iconView bundleIdentifier:nil fromContextMenu:contextMenu];
+    [self presentControllerFromSBIconImageView:iconImageView iconView:iconView fromContextMenu:contextMenu];
 }
 
 #pragma mark - Internal
 
-+ (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView iconView:(SBIconView *)iconView bundleIdentifier:(NSString *)preferredBundleIdentifier fromContextMenu:(BOOL)contextMenu {
-    // 文件夹内图标的祖先是文件夹控制器，长按菜单收起时它在呈现/收起链上，
-    // 从它 present 会静默失败。统一改走 keyWindow 顶层控制器（见下方呈现重试）。
-    UIViewController *rootController = [self ad_topmostViewControllerForIconView:iconView];
++ (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView iconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
+    
+    // 获取 RootController，增强 iOS 15/16 兼容性
+    UIViewController *rootController = nil;
+    if ([iconImageView respondsToSelector:@selector(_viewControllerForAncestor)]) {
+        rootController = [iconImageView _viewControllerForAncestor];
+    } else if ([iconView respondsToSelector:@selector(_viewControllerForAncestor)]) {
+        rootController = [iconView _viewControllerForAncestor];
+    }
+    
+    // Fallback 到 window root controller
+    if (!rootController) {
+        UIWindow *window = iconView.window;
+        if (!window) window = [UIApplication sharedApplication].keyWindow;
+        rootController = window.rootViewController;
+        while (rootController.presentedViewController) {
+            rootController = rootController.presentedViewController;
+        }
+    }
     
     // iOS 15+ 兼容新的 BundleID 提取逻辑
     if ([iconView respondsToSelector:@selector(icon)] && [iconImageView respondsToSelector:@selector(contentsImage)]) {
         SBIcon *icon = iconView.icon;
-        NSString *bundleID = preferredBundleIdentifier.length ? preferredBundleIdentifier : nil;
-        if (!bundleID && [icon respondsToSelector:@selector(applicationBundleIdentifier)]) {
+        NSString *bundleID = nil;
+        if ([icon respondsToSelector:@selector(applicationBundleIdentifier)]) {
             bundleID = [icon performSelector:@selector(applicationBundleIdentifier)];
-        }
-        if (!bundleID && [icon respondsToSelector:@selector(applicationBundleID)]) {
+        } else if ([icon respondsToSelector:@selector(applicationBundleID)]) {
             bundleID = [icon performSelector:@selector(applicationBundleID)];
         }
         
@@ -220,14 +223,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
             return;
         }
         
-        // 去重:同一应用的呈现已排队或面板窗口已存在时,第二次触发直接忽略。
-        if ((ADPresentPending || ADPanelWindow)
-            && [ADPresentPendingBundleID isEqualToString:bundleID]) {
-            return;
-        }
-        ADPresentPending = YES;
-        ADPresentPendingBundleID = [bundleID copy];
-
         ADAppData *appData = [ADAppData appDataForBundleIdentifier:bundleID iconImage:iconImageView.contentsImage];
         if (appData) {
             appData.iconView = iconView;
@@ -261,36 +256,17 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
                                       containerView.frame.size.height/2 - size.height/2,
                                       size.width, size.height);
                 };
+                if (contextMenu) {
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                        [rootController presentViewController:dataViewController animated:YES completion:nil];
+                    });
+                } else {
+                    [rootController presentViewController:dataViewController animated:YES completion:nil];
+                }
             } else {
                 dataViewController.dockDismissed = [self.class dismissFloatingDockIfNeededWithCompletion:nil];
+                [rootController presentViewController:dataViewController animated:YES completion:nil];
             }
-            // 长按菜单来源先等菜单收起再呈现（桌面/文件夹内一致）。
-            // 关键：必须在延迟前同步捕获图标所在 windowScene。非编辑状态下
-            // 点菜单项后文件夹会关闭，延迟后 iconView.window 已为 nil，
-            // 届时再取场景只能靠 connectedScenes 猜，猜到非前台场景时
-            // 独立窗口建在看不见的场景里，表现为偶尔打不开；编辑状态
-            // 文件夹不关闭、图标还在窗口里，所以能打开。
-            UIWindowScene *capturedScene = iconView.window.windowScene;
-            // 文件夹内非编辑状态选菜单项后文件夹会关闭(系统军刀优雅关闭
-            // 手势也会关),关闭动画期间呈现会被系统收掉;编辑状态文件夹
-            // 不关所以能打开。文件夹内等关闭动画结束再呈现。
-            BOOL inFolder = NO;
-            for (UIView *ancestor = iconView.superview; ancestor; ancestor = ancestor.superview) {
-                NSString *name = NSStringFromClass([ancestor class]);
-                if ([name containsString:@"FolderContainer"]
-                    || ([name containsString:@"FolderView"] && ![name containsString:@"Root"])) {
-                    inFolder = YES;
-                    break;
-                }
-            }
-            NSTimeInterval initialDelay = contextMenu ? (inFolder ? 0.85 : 0.4) : 0;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(initialDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                ADPresentPending = NO;
-                [self ad_presentDataViewController:dataViewController iconView:iconView scene:capturedScene attempt:0];
-            });
-        } else {
-            ADPresentPending = NO;
-            ADPresentPendingBundleID = nil;
         }
     } else {
         [self showAlertFromViewController:rootController
@@ -298,131 +274,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
                                   message:[NSString stringWithFormat:@"Could not fetch app data.\n\n%@ is not a valid icon class.", [iconView class]]
                               cancelTitle:@"Okay"];
     }
-}
-
-
-#pragma mark - Presentation Helpers
-
-+ (UIViewController *)ad_topmostViewControllerForIconView:(SBIconView *)iconView {
-    UIWindow *window = iconView.window;
-    if (!window) {
-        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
-                if (candidate.isKeyWindow) { window = candidate; break; }
-            }
-            if (window) break;
-        }
-    }
-    if (!window) window = [UIApplication sharedApplication].keyWindow;
-    UIViewController *top = window.rootViewController;
-    while (top.presentedViewController && !top.presentedViewController.isBeingDismissed) {
-        top = top.presentedViewController;
-    }
-    return top;
-}
-
-+ (void)ad_teardownPanelWindow {
-    UIWindow *window = ADPanelWindow;
-    ADPanelWindow = nil;
-    window.hidden = YES;
-    window.rootViewController = nil;
-}
-
-// 文件夹内图标的祖先/呈现上下文是文件夹控制器，面板从它呈现会被
-// 裁在文件夹视图内（或被文件夹背景盖住），表现为点了无法展开；
-// 上一版改走顶层控制器仍会沿 presented 链落回文件夹控制器。
-// 改在独立全屏窗口里呈现，彻底绕开桌面/文件夹的控制器层级，
-// 桌面与文件夹内走同一条路径。
-+ (void)ad_presentDataViewController:(ADDataViewController *)dataViewController iconView:(SBIconView *)iconView scene:(UIWindowScene *)capturedScene attempt:(NSUInteger)attempt {
-    if (dataViewController.presentingViewController) return;
-    [self ad_teardownPanelWindow];
-
-    // 优先用延迟前捕获的场景；兜底时只选前台活跃场景，
-    // 不再随便拿 connectedScenes 的第一个（可能是锁屏等非前台场景）。
-    UIWindowScene *scene = capturedScene ?: iconView.window.windowScene;
-    if (!scene) {
-        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
-            if ([candidate isKindOfClass:[UIWindowScene class]]
-                && candidate.activationState == UISceneActivationStateForegroundActive) {
-                scene = (UIWindowScene *)candidate;
-                break;
-            }
-        }
-    }
-    if (!scene) {
-        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
-            if ([candidate isKindOfClass:[UIWindowScene class]]) {
-                scene = (UIWindowScene *)candidate;
-                break;
-            }
-        }
-    }
-    UIWindow *window = scene ? [[UIWindow alloc] initWithWindowScene:scene]
-                             : [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    window.frame = [UIScreen mainScreen].bounds;
-    window.windowLevel = UIWindowLevelAlert + 1;
-    window.backgroundColor = [UIColor clearColor];
-
-    UIViewController *container = [UIViewController new];
-    container.view.backgroundColor = [UIColor clearColor];
-    container.definesPresentationContext = YES;
-    window.rootViewController = container;
-    ADPanelWindow = window;
-    [window makeKeyAndVisible];
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (ADPanelWindow != window) return;
-        [container presentViewController:dataViewController animated:YES completion:^{
-            if (dataViewController.presentingViewController) {
-                // 看门狗:文件夹关闭动画可能把刚呈现的面板收掉(presenting
-                // 变 nil)或藏掉窗口。旧版 presenting 为 nil 时直接放弃,
-                // 表现为文件夹内非编辑状态点了没反应。现只要不是用户主动
-                // 关闭,就拆窗重呈,最多 5 次。
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    if (dataViewController.ad_userDismissed) return;
-                    if (ADPanelWindow == window
-                        && dataViewController.presentingViewController
-                        && dataViewController.view.window == window
-                        && !window.hidden) return;
-                    if (attempt >= 5) {
-                        if (ADPanelWindow == window) [self ad_teardownPanelWindow];
-                        ADPresentPendingBundleID = nil;
-                        if (dataViewController.desktopScrollView) {
-                            dataViewController.desktopScrollView.scrollEnabled = YES;
-                        }
-                        return;
-                    }
-                    if (ADPanelWindow == window) [self ad_teardownPanelWindow];
-                    if (dataViewController.presentingViewController) {
-                        [dataViewController dismissViewControllerAnimated:NO completion:^{
-                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                                [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
-                            });
-                        }];
-                    } else {
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                            [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
-                        });
-                    }
-                });
-                return;
-            }
-            // 呈现被吞（多为菜单收起动画未完）时有限重试，
-            // 最后仍失败才拆窗并恢复桌面滚动，避免透明窗口挡触摸。
-            if (attempt < 5) {
-                if (ADPanelWindow == window) [self ad_teardownPanelWindow];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
-                });
-            } else {
-                if (ADPanelWindow == window) [self ad_teardownPanelWindow];
-                if (dataViewController.desktopScrollView) {
-                    dataViewController.desktopScrollView.scrollEnabled = YES;
-                }
-            }
-        }];
-    });
 }
 
 - (void)viewDidLoad {
@@ -454,8 +305,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 }
 
 - (void)dismiss {
-    self.ad_userDismissed = YES;
-    ADPresentPendingBundleID = nil;
     [self dismissAppDataControllerAnimated:YES completion:nil];
 }
 
@@ -479,15 +328,6 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
         if (self.desktopScrollView) {
             self.desktopScrollView.scrollEnabled = YES;
         }
-    }
-}
-
-- (void)viewDidDisappear:(BOOL)animated {
-    [super viewDidDisappear:animated];
-    // 面板真正关闭后拆掉独立窗口；从面板弹出相册/提示框时
-    // isBeingDismissed 为 NO，不拆。
-    if (self.isBeingDismissed) {
-        [self.class ad_teardownPanelWindow];
     }
 }
 
