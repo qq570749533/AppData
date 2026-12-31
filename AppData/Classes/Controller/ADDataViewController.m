@@ -251,11 +251,16 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
             } else {
                 dataViewController.dockDismissed = [self.class dismissFloatingDockIfNeededWithCompletion:nil];
             }
-            // 长按菜单来源先等菜单收起再呈现（桌面/文件夹内一致），
-            // 呈现目标每次重试时重新取顶层控制器，避免拿到正在收起的控制器。
-            NSTimeInterval initialDelay = contextMenu ? 0.35 : 0;
+            // 长按菜单来源先等菜单收起再呈现（桌面/文件夹内一致）。
+            // 关键：必须在延迟前同步捕获图标所在 windowScene。非编辑状态下
+            // 点菜单项后文件夹会关闭，延迟后 iconView.window 已为 nil，
+            // 届时再取场景只能靠 connectedScenes 猜，猜到非前台场景时
+            // 独立窗口建在看不见的场景里，表现为偶尔打不开；编辑状态
+            // 文件夹不关闭、图标还在窗口里，所以能打开。
+            UIWindowScene *capturedScene = iconView.window.windowScene;
+            NSTimeInterval initialDelay = contextMenu ? 0.4 : 0;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(initialDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [self ad_presentDataViewController:dataViewController iconView:iconView attempt:0];
+                [self ad_presentDataViewController:dataViewController iconView:iconView scene:capturedScene attempt:0];
             });
         }
     } else {
@@ -300,11 +305,22 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
 // 上一版改走顶层控制器仍会沿 presented 链落回文件夹控制器。
 // 改在独立全屏窗口里呈现，彻底绕开桌面/文件夹的控制器层级，
 // 桌面与文件夹内走同一条路径。
-+ (void)ad_presentDataViewController:(ADDataViewController *)dataViewController iconView:(SBIconView *)iconView attempt:(NSUInteger)attempt {
++ (void)ad_presentDataViewController:(ADDataViewController *)dataViewController iconView:(SBIconView *)iconView scene:(UIWindowScene *)capturedScene attempt:(NSUInteger)attempt {
     if (dataViewController.presentingViewController) return;
     [self ad_teardownPanelWindow];
 
-    UIWindowScene *scene = iconView.window.windowScene;
+    // 优先用延迟前捕获的场景；兜底时只选前台活跃场景，
+    // 不再随便拿 connectedScenes 的第一个（可能是锁屏等非前台场景）。
+    UIWindowScene *scene = capturedScene ?: iconView.window.windowScene;
+    if (!scene) {
+        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+            if ([candidate isKindOfClass:[UIWindowScene class]]
+                && candidate.activationState == UISceneActivationStateForegroundActive) {
+                scene = (UIWindowScene *)candidate;
+                break;
+            }
+        }
+    }
     if (!scene) {
         for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
             if ([candidate isKindOfClass:[UIWindowScene class]]) {
@@ -329,9 +345,35 @@ static UIImage *ADRoundedSquareIconImage(UIImage *image) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (ADPanelWindow != window) return;
         [container presentViewController:dataViewController animated:YES completion:^{
-            // 呈现被吞时拆掉窗口，避免透明窗口挡住桌面触摸
-            if (!dataViewController.presentingViewController) {
-                [self ad_teardownPanelWindow];
+            if (dataViewController.presentingViewController) {
+                // 看门狗：呈现成功但面板视图不在本窗口（或窗口被系统藏掉）时，
+                // 先重新置前；仍不在则拆窗重试，避免“点了没反应”。
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (ADPanelWindow != window) return;
+                    if (!dataViewController.presentingViewController || dataViewController.isBeingDismissed) return;
+                    if (dataViewController.view.window == window && !window.hidden) return;
+                    [window makeKeyAndVisible];
+                    if (dataViewController.view.window != window && attempt < 5) {
+                        [self ad_teardownPanelWindow];
+                        [dataViewController dismissViewControllerAnimated:NO completion:^{
+                            [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
+                        }];
+                    }
+                });
+                return;
+            }
+            // 呈现被吞（多为菜单收起动画未完）时有限重试，
+            // 最后仍失败才拆窗并恢复桌面滚动，避免透明窗口挡触摸。
+            if (attempt < 5) {
+                if (ADPanelWindow == window) [self ad_teardownPanelWindow];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    [self ad_presentDataViewController:dataViewController iconView:iconView scene:scene attempt:attempt + 1];
+                });
+            } else {
+                if (ADPanelWindow == window) [self ad_teardownPanelWindow];
+                if (dataViewController.desktopScrollView) {
+                    dataViewController.desktopScrollView.scrollEnabled = YES;
+                }
             }
         }];
     });
